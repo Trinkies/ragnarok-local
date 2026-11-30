@@ -76,8 +76,8 @@ public class QdrantVectorStoreTests
     public async Task SearchAsync_MapsPayloadToSearchHits()
     {
         var docId = Guid.NewGuid();
-        var json = $$"""
-            {"result":[{"id":"1","score":0.83,"payload":{"document_id":"{{docId}}","file_name":"a.pdf","page":5,"chunk_index":2,"text":"Inhalt","is_ocr":true}}]}
+        var json = $$$"""
+            {"result":[{"id":"1","score":0.83,"payload":{"document_id":"{{{docId}}}","file_name":"a.pdf","page":5,"chunk_index":2,"text":"Inhalt","is_ocr":true}}]}
             """;
         var handler = new StubHttpHandler(_ => StubHttpHandler.Json(json));
 
