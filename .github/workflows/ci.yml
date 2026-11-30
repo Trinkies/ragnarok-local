@@ -64,6 +64,9 @@ jobs:
   guardrails:
     name: Claude Code hooks & secret scan
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read   # gitleaks lists the PR's commits
     steps:
       - uses: actions/checkout@v7
         with:
@@ -76,6 +79,7 @@ jobs:
         uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false
 
   docker:
     name: Docker images & compose
