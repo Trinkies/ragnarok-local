@@ -103,7 +103,14 @@ jobs:
         run: |
           docker run -d --name web -p 8080:8080 ragnarok-web:ci
           for i in $(seq 1 30); do
-            if curl -fsS http://localhost:8080/health/live; then echo; exit 0; fi
+            if curl -fsS http://localhost:8080/health/live; then
+              echo
+              # Every script the page references must load, otherwise the UI is not interactive.
+              for src in $(curl -fsS http://localhost:8080/chat | grep -o '<script[^>]*src="[^"]*"' | sed 's/.*src="//; s/"$//'); do
+                curl -fsS -o /dev/null "http://localhost:8080/${src#/}" && echo "ok $src" || { echo "MISSING $src"; exit 1; }
+              done
+              exit 0
+            fi
             sleep 2
           done
           docker logs web
