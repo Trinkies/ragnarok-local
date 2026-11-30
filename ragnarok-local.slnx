@@ -8,5 +8,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/Ragnarok.UnitTests/Ragnarok.UnitTests.csproj" />
     <Project Path="tests/Ragnarok.IntegrationTests/Ragnarok.IntegrationTests.csproj" />
+    <Project Path="tests/Ragnarok.E2ETests/Ragnarok.E2ETests.csproj" />
   </Folder>
 </Solution>

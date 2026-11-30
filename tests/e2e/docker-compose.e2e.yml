@@ -1,0 +1,29 @@
+# End-to-end test stack: real web app, Qdrant and Tesseract; Ollama replaced by a deterministic fake.
+#
+#   docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml up -d --build web qdrant fake-ollama
+#   E2E_BASE_URL=http://localhost:8080 dotnet test tests/Ragnarok.E2ETests
+#
+# PaddleOCR is left out on purpose (multi-GB image); OCR runs through Tesseract inside the web image.
+services:
+  fake-ollama:
+    image: python:3.11-slim
+    command: ["python", "/app/fake_ollama.py"]
+    volumes:
+      - ./tests/e2e/fake-ollama:/app:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:11434/api/tags')"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  web:
+    environment:
+      Ollama__BaseUrl: http://fake-ollama:11434
+      Ocr__Engines__0: Tesseract
+      # Hashed bag-of-words similarities are low; keep every hit so retrieval is deterministic.
+      Rag__MinScore: "0"
+    depends_on: !override
+      qdrant:
+        condition: service_started
+      fake-ollama:
+        condition: service_healthy
