@@ -40,6 +40,9 @@ def _load_model():
         use_doc_orientation_classify=False,
         use_doc_unwarping=False,
         use_textline_orientation=False,
+        # oneDNN (MKL-DNN) crashes in Paddle 3.x on many CPUs with
+        # "ConvertPirAttribute2RuntimeAttribute not support"; the plain CPU kernels are reliable.
+        enable_mkldnn=False,
     )
     log.info("PaddleOCR ready")
     return model
