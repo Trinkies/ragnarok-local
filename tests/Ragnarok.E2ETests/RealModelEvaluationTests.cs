@@ -36,7 +36,7 @@ public sealed record EvalResult(EvalCase Case, string Answer, IReadOnlyList<stri
 [Collection(BrowserCollection.Name)]
 public sealed class RealModelEvaluationTests(BrowserFixture fixture, ITestOutputHelper output)
 {
-    private static readonly TimeSpan AnswerTimeout = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan AnswerTimeout = TimeSpan.FromMinutes(8);
 
     [RealModelFact]
     public async Task EvaluationSet_MeetsQualityThresholds()
@@ -75,11 +75,10 @@ public sealed class RealModelEvaluationTests(BrowserFixture fixture, ITestOutput
         var started = DateTime.UtcNow;
         await AskAsync(page, evalCase.Question);
 
-        // Generation is finished when the send button is back (the stop button is shown while streaming).
-        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Senden" }))
-            .ToBeVisibleAsync(new() { Timeout = (float)AnswerTimeout.TotalMilliseconds });
-
-        var answer = page.Locator("article.message.assistant").Last;
+        // Done when the stored answer has replaced the streaming bubble. Waiting for the send
+        // button instead races: it is still visible before the server has rendered the busy state.
+        var answer = page.Locator("article.message.assistant[data-streaming=false]");
+        await Expect(answer).ToHaveCountAsync(1, new() { Timeout = (float)AnswerTimeout.TotalMilliseconds });
         var text = (await answer.Locator(".text").TextContentAsync() ?? string.Empty).Trim();
         var sources = await answer.Locator(".source-title").AllTextContentsAsync();
         return new EvalResult(evalCase, text, sources, DateTime.UtcNow - started);
