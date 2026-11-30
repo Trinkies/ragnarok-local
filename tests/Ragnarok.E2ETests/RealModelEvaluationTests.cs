@@ -22,8 +22,13 @@ public sealed record EvalCase(string Question, string? ExpectedSource, IReadOnly
 
 public sealed record EvalResult(EvalCase Case, string Answer, IReadOnlyList<string> Sources, TimeSpan Duration)
 {
-    /// <summary>Retrieval is correct if the expected document is among the cited sources (not applicable for refusals).</summary>
-    public bool? RetrievalHit => Case.ExpectedSource is null ? null : Sources.Any(s => s.Contains(Case.ExpectedSource, StringComparison.Ordinal));
+    /// <summary>
+    /// The answer cites the expected document; for questions that must be refused it cites nothing.
+    /// Sources are the ones shown in the UI, i.e. actually used by the answer, not all search hits.
+    /// </summary>
+    public bool RetrievalHit => Case.ExpectedSource is null
+        ? Sources.Count == 0
+        : Sources.Any(s => s.Contains(Case.ExpectedSource, StringComparison.Ordinal));
 
     public bool AnswerCorrect => Case.AnswerContainsAny.Any(a => Answer.Contains(a, StringComparison.OrdinalIgnoreCase));
 }
@@ -61,8 +66,7 @@ public sealed class RealModelEvaluationTests(BrowserFixture fixture, ITestOutput
             }
         }
 
-        var retrievalCases = results.Where(r => r.RetrievalHit is not null).ToList();
-        var retrievalRate = retrievalCases.Count == 0 ? 1.0 : retrievalCases.Count(r => r.RetrievalHit == true) / (double)retrievalCases.Count;
+        var retrievalRate = results.Count(r => r.RetrievalHit) / (double)results.Count;
         var answerRate = results.Count(r => r.AnswerCorrect) / (double)results.Count;
 
         Assert.True(retrievalRate >= Threshold("E2E_MIN_RETRIEVAL", 0.8), $"Retrieval hit rate {retrievalRate:P0} below threshold. See eval-report.md.");
@@ -99,20 +103,19 @@ public sealed class RealModelEvaluationTests(BrowserFixture fixture, ITestOutput
 
     private static async Task<string> WriteReportAsync(IReadOnlyList<EvalResult> results)
     {
-        var retrieval = results.Where(r => r.RetrievalHit is not null).ToList();
         var sb = new StringBuilder();
         sb.AppendLine("## RAG-Evaluation mit echten Modellen");
         sb.AppendLine();
         sb.AppendLine(CultureInfo.InvariantCulture, $"- Chat-Modell: `{Environment.GetEnvironmentVariable("CHAT_MODEL") ?? "llama3.2"}`, Embedding-Modell: `{Environment.GetEnvironmentVariable("EMBEDDING_MODEL") ?? "nomic-embed-text"}`");
-        sb.AppendLine(CultureInfo.InvariantCulture, $"- Retrieval-Trefferquote: **{retrieval.Count(r => r.RetrievalHit == true)}/{retrieval.Count}**");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"- Richtige Quelle zitiert (bei Ablehnung: keine): **{results.Count(r => r.RetrievalHit)}/{results.Count}**");
         sb.AppendLine(CultureInfo.InvariantCulture, $"- Antwortgenauigkeit: **{results.Count(r => r.AnswerCorrect)}/{results.Count}**");
         sb.AppendLine(CultureInfo.InvariantCulture, $"- Mittlere Antwortzeit: **{results.Average(r => r.Duration.TotalSeconds):0.0} s**");
         sb.AppendLine();
-        sb.AppendLine("| Frage | erwartete Quelle | Retrieval | Antwort | Zeit | gefundene Quellen | Antwort (gekürzt) |");
+        sb.AppendLine("| Frage | erwartete Quelle | Quelle | Antwort | Zeit | zitierte Quellen | Antwort (gekürzt) |");
         sb.AppendLine("|---|---|---|---|---|---|---|");
         foreach (var r in results)
         {
-            var retrievalMark = r.RetrievalHit switch { true => "✅", false => "❌", null => "–" };
+            var retrievalMark = r.RetrievalHit ? "✅" : "❌";
             var answer = r.Answer.ReplaceLineEndings(" ").Replace("|", "\\|", StringComparison.Ordinal);
             if (answer.Length > 140)
             {
