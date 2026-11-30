@@ -67,7 +67,7 @@ public sealed class BrowserFixture : IAsyncLifetime
 
     public static string SamplePath(string fileName) => Path.Combine(RepositoryRoot(), "samples", fileName);
 
-    private static string RepositoryRoot()
+    internal static string RepositoryRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "ragnarok-local.slnx")))

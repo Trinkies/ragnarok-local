@@ -1,0 +1,86 @@
+# Stage 2: the complete stack with real models (Ollama on CPU) and real OCR (PaddleOCR),
+# evaluated against tests/e2e/eval-set.json. Slow (~30-45 min), so nightly and on demand.
+name: E2E with real models
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      chat_model:
+        description: Ollama chat model
+        default: llama3.2
+      embedding_model:
+        description: Ollama embedding model
+        default: nomic-embed-text
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-real-models
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    name: RAG evaluation (real models)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      CHAT_MODEL: ${{ inputs.chat_model || 'llama3.2' }}
+      EMBEDDING_MODEL: ${{ inputs.embedding_model || 'nomic-embed-text' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Start full stack (pulls models on first start)
+        run: docker compose up -d --build
+
+      - name: Build E2E tests and install Chromium
+        run: |
+          dotnet build tests/Ragnarok.E2ETests -c Release
+          pwsh tests/Ragnarok.E2ETests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+
+      - name: Wait until Ollama, Qdrant and PaddleOCR are healthy
+        run: |
+          for i in $(seq 1 120); do
+            status=$(curl -fsS http://localhost:8080/health/ready 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin)['status'])" 2>/dev/null || echo starting)
+            echo "$(date +%T) $status"
+            [ "$status" = "Healthy" ] && exit 0
+            sleep 10
+          done
+          docker compose ps
+          exit 1
+
+      - name: Run evaluation
+        env:
+          E2E_BASE_URL: http://localhost:8080
+          E2E_REAL_MODELS: "1"
+          E2E_INGEST_TIMEOUT_MINUTES: "20"
+        run: >
+          dotnet test tests/Ragnarok.E2ETests -c Release --no-build
+          --filter "FullyQualifiedName~RealModelEvaluationTests"
+          --logger "console;verbosity=normal" --results-directory TestResults
+
+      - name: Publish report as job summary
+        if: always()
+        run: |
+          if [ -f TestResults/playwright/eval-report.md ]; then
+            cat TestResults/playwright/eval-report.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No evaluation report was written." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Container logs
+        if: failure()
+        run: docker compose logs --no-color --tail 200 web paddleocr ollama ollama-init
+
+      - name: Upload report and traces
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rag-evaluation
+          path: TestResults
