@@ -69,8 +69,19 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _body(self) -> dict:
-        length = int(self.headers.get("Content-Length") or 0)
-        return json.loads(self.rfile.read(length) or b"{}")
+        # .NET's JsonContent has no Content-Length, so HttpClient sends the body chunked.
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            data = b""
+            while True:
+                size = int(self.rfile.readline().split(b";")[0].strip(), 16)
+                if size == 0:
+                    self.rfile.readline()  # blank line after the last chunk
+                    break
+                data += self.rfile.read(size)
+                self.rfile.readline()  # CRLF after each chunk
+        else:
+            data = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        return json.loads(data or b"{}")
 
     def do_GET(self):
         if self.path == "/api/tags":
