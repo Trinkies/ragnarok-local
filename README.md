@@ -3,7 +3,7 @@
 **Ein vollständig lokaler KI-Chatbot für eigene PDF-Dokumente – Retrieval-Augmented Generation mit .NET, Ollama und Qdrant.**
 Keine Cloud, keine API-Keys, keine Datenübertragung: Dokumente, Modelle und Vektoren bleiben auf dem eigenen Rechner.
 
-[![CI](https://github.com/OWNER/ragnarok-local/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/ragnarok-local/actions/workflows/ci.yml)
+[![CI](https://github.com/Trinkies/ragnarok-local/actions/workflows/ci.yml/badge.svg)](https://github.com/Trinkies/ragnarok-local/actions/workflows/ci.yml)
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
@@ -68,7 +68,7 @@ Mehr Details und Designentscheidungen: [docs/architecture.md](docs/architecture.
 Voraussetzung: Docker mit Compose. Etwa 8 GB RAM; beim ersten Start werden die Modelle (≈2,3 GB) und die PaddleOCR-Gewichte geladen.
 
 ```bash
-git clone https://github.com/OWNER/ragnarok-local.git
+git clone https://github.com/Trinkies/ragnarok-local.git
 cd ragnarok-local
 docker compose up -d --build
 ```
