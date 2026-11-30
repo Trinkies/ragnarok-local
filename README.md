@@ -138,6 +138,7 @@ samples/                    Generator und fiktive Demo-PDFs
 |---|---|
 | **Tests** | xUnit: Chunking, Kontextbudget, Prompt, RAG-Ablauf und Ingestion mit Fakes, Ollama-/Qdrant-Clients gegen gestubbte HTTP-Antworten, Poppler-/Tesseract-Aufrufe, Web-App-Start und Seiten. Pytest für den Sidecar. Keine Tests brauchen laufende Modelle. |
 | **UI-Tests** | Playwright (.NET) im echten Browser gegen den Docker-Stack: Unterhaltungen anlegen und löschen, PDFs hochladen bis „Bereit“ inklusive OCR-Zähler, Frage stellen mit gestreamter Antwort und zitierter OCR-Quelle, Stopp-Knopf, Duplikaterkennung. Ein deterministischer Fake-Ollama macht die Tests unabhängig von Sprachmodellen. |
+| **RAG-Evaluation** | Nächtlich und auf Knopfdruck läuft der komplette Stack mit echten Modellen (Ollama auf CPU, PaddleOCR) gegen einen Fragenkatalog ([`tests/e2e/eval-set.json`](tests/e2e/eval-set.json)): Retrieval-Trefferquote, Antwortgenauigkeit, Ablehnung ohne Quelle und Antwortzeit landen als Tabelle in der Job-Zusammenfassung ([Workflow](.github/workflows/e2e-real-models.yml)). Modelle lassen sich beim manuellen Start wählen, um Varianten zu vergleichen. |
 | **CI** | GitHub Actions: Build mit *Warnings as Errors*, `dotnet format`-Prüfung, Tests mit Coverage, Sidecar-Tests, Hook-Tests, Gitleaks, Docker-Build mit Smoke-Test, Playwright-UI-Tests mit Traces als Artefakt. |
 | **KI-gestützte Entwicklung** | [`CLAUDE.md`](CLAUDE.md) beschreibt Architekturregeln für Claude Code. [Hooks](.claude/settings.json) setzen sie mechanisch durch: Schreibschutz für Secrets und Credential-Muster, kein Force-Push/Push auf `main`/`--no-verify`, automatisches Formatieren, Build und Tests vor dem Abschluss. Optional reviewt Claude Code Pull Requests headless ([`claude-review.yml`](.github/workflows/claude-review.yml)). |
 | **Sicherheit** | Alles lokal; Ports nur auf `127.0.0.1`. Externe Tools werden ohne Shell mit `ArgumentList` aufgerufen. Gespeicherte Dateien bekommen generierte Namen; Pfade werden gegen Traversal geprüft. Prompt behandelt Dokumenttext als Daten (Schutz gegen Prompt Injection aus PDFs). |
@@ -146,7 +147,7 @@ samples/                    Generator und fiktive Demo-PDFs
 
 - **Keine Authentifizierung.** Gedacht für den Einzelplatz; der Adminbereich ist nur lokal erreichbar. Für Mehrbenutzerbetrieb: ASP.NET Core Identity oder OIDC, Rollen für den Adminbereich, Sitzungen pro Benutzer.
 - **Schema per `EnsureCreated`.** Für Weiterentwicklung auf EF-Core-Migrationen umstellen.
-- **Retrieval:** Hybrid-Suche (BM25 + Vektor), Re-Ranking und eine Evaluierung mit einem festen Fragenkatalog (Recall@k, Antworttreue) wären die nächsten Hebel.
+- **Retrieval:** Hybrid-Suche (BM25 + Vektor) und Re-Ranking wären die nächsten Hebel; der Evaluations-Workflow misst, ob sie etwas bringen.
 - **Tabellen und Layout** werden als Fließtext gelesen; strukturierte Extraktion fehlt bewusst (zu langsam auf CPU).
 
 ## Lizenz

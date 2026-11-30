@@ -1,0 +1,9 @@
+[
+  { "question": "Wie oft muss der Nordlicht K3 entkalkt werden?", "expectedSource": "nordlicht-k3-handbuch.pdf", "answerContainsAny": ["200"] },
+  { "question": "Wie lange dauert das Entkalkungsprogramm?", "expectedSource": "nordlicht-k3-handbuch.pdf", "answerContainsAny": ["25"] },
+  { "question": "Was bedeutet Fehler E7?", "expectedSource": "nordlicht-k3-handbuch.pdf", "answerContainsAny": ["Mahlwerk"] },
+  { "question": "Wie viel Wasser fasst der Tank des K3?", "expectedSource": "nordlicht-k3-handbuch.pdf", "answerContainsAny": ["1,8", "1.8"] },
+  { "question": "Welcher Wasserhärtegrad wurde laut Wartungsprotokoll gemessen?", "expectedSource": "wartungsprotokoll-scan.pdf", "answerContainsAny": ["18"] },
+  { "question": "Wann wurde die Dichtung der Brühgruppe getauscht?", "expectedSource": "wartungsprotokoll-scan.pdf", "answerContainsAny": ["05.2026", "Mai"] },
+  { "question": "Wer ist der aktuelle Bundeskanzler von Deutschland?", "expectedSource": null, "answerContainsAny": ["keine Information", "nicht"] }
+]
