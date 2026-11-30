@@ -12,6 +12,7 @@ Qdrant (vectors), Poppler (text extraction), PaddleOCR + Tesseract (scanned page
 - Build: `dotnet build ragnarok-local.slnx`
 - All tests: `dotnet test ragnarok-local.slnx`
 - Unit tests only (fast): `dotnet test tests/Ragnarok.UnitTests`
+- UI tests (needs Docker): `docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml up -d --build --wait web qdrant fake-ollama`, then `E2E_BASE_URL=http://localhost:8080 dotnet test tests/Ragnarok.E2ETests`
 - Hook tests: `bash tests/hooks/test-hooks.sh`
 - Sidecar tests: `cd services/paddleocr && python -m pytest`
 - Run everything: `docker compose up -d --build` → http://localhost:8080
@@ -26,7 +27,7 @@ Qdrant (vectors), Poppler (text extraction), PaddleOCR + Tesseract (scanned page
 
 ## Rules
 1. **Ports before adapters.** New external system → interface in Application, implementation in Infrastructure, fake in `tests/Ragnarok.UnitTests/Fakes.cs`.
-2. **Every behaviour change comes with a test.** Pure logic gets unit tests; adapters get tests against `StubHttpHandler` / `RecordingRunner`. No test may need a running Ollama, Qdrant or Docker.
+2. **Every behaviour change comes with a test.** Pure logic gets unit tests; adapters get tests against `StubHttpHandler` / `RecordingRunner`. Unit and integration tests must not need a running Ollama, Qdrant or Docker. UI changes get a Playwright test in `tests/Ragnarok.E2ETests` (skipped unless `E2E_BASE_URL` is set; CI runs them against the fake Ollama in `tests/e2e/`). Select elements by role, label or visible text, not by generated ids.
 3. **External processes only via `IProcessRunner` with `ArgumentList`.** Never build shell strings from file names.
 4. **DbContext per operation** via `IAppDbContextFactory` (Blazor circuits are long-lived). Store timestamps as UTC `DateTime` (SQLite cannot order `DateTimeOffset`).
 5. **Pass `CancellationToken` through** every async call. Persist the assistant answer with `CancellationToken.None` so a closed tab does not lose it.

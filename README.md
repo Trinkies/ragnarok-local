@@ -101,6 +101,17 @@ docker compose up -d ollama ollama-init qdrant paddleocr
 dotnet run --project src/Ragnarok.Web        # http://localhost:5080
 ```
 
+UI-Tests lokal (Docker und .NET-SDK nötig; ohne `E2E_BASE_URL` werden sie übersprungen):
+
+```powershell
+docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml up -d --build --wait web qdrant fake-ollama
+dotnet build tests/Ragnarok.E2ETests
+pwsh tests/Ragnarok.E2ETests/bin/Debug/net10.0/playwright.ps1 install chromium
+$env:E2E_BASE_URL = "http://localhost:8080"; dotnet test tests/Ragnarok.E2ETests
+```
+
+Der E2E-Stack nutzt dieselben Volumes wie der normale Start; vorher `docker compose down` ausführen oder mit `-p ragnarok-e2e` einen eigenen Projektnamen wählen.
+
 Lokal werden `pdftotext`/`pdftoppm` (Poppler) und `tesseract` im `PATH` erwartet; unter Windows den Poppler-Ordner in `appsettings.json` unter `Poppler:BinPath` eintragen.
 
 ## Projektstruktur
@@ -115,6 +126,8 @@ services/paddleocr          Python-Sidecar (FastAPI) für PaddleOCR
 tests/
   Ragnarok.UnitTests        Logik und Adapter, ohne laufende Dienste
   Ragnarok.IntegrationTests Web-App per WebApplicationFactory
+  Ragnarok.E2ETests         Playwright-UI-Tests gegen den laufenden Stack
+  e2e                       Fake-Ollama und Compose-Override für die UI-Tests
   hooks                     Tests der Claude-Code-Hooks
 samples/                    Generator und fiktive Demo-PDFs
 ```
@@ -124,7 +137,8 @@ samples/                    Generator und fiktive Demo-PDFs
 | | |
 |---|---|
 | **Tests** | xUnit: Chunking, Kontextbudget, Prompt, RAG-Ablauf und Ingestion mit Fakes, Ollama-/Qdrant-Clients gegen gestubbte HTTP-Antworten, Poppler-/Tesseract-Aufrufe, Web-App-Start und Seiten. Pytest für den Sidecar. Keine Tests brauchen laufende Modelle. |
-| **CI** | GitHub Actions: Build mit *Warnings as Errors*, `dotnet format`-Prüfung, Tests mit Coverage, Sidecar-Tests, Hook-Tests, Gitleaks, Docker-Build mit Smoke-Test. |
+| **UI-Tests** | Playwright (.NET) im echten Browser gegen den Docker-Stack: Unterhaltungen anlegen und löschen, PDFs hochladen bis „Bereit“ inklusive OCR-Zähler, Frage stellen mit gestreamter Antwort und zitierter OCR-Quelle, Stopp-Knopf, Duplikaterkennung. Ein deterministischer Fake-Ollama macht die Tests unabhängig von Sprachmodellen. |
+| **CI** | GitHub Actions: Build mit *Warnings as Errors*, `dotnet format`-Prüfung, Tests mit Coverage, Sidecar-Tests, Hook-Tests, Gitleaks, Docker-Build mit Smoke-Test, Playwright-UI-Tests mit Traces als Artefakt. |
 | **KI-gestützte Entwicklung** | [`CLAUDE.md`](CLAUDE.md) beschreibt Architekturregeln für Claude Code. [Hooks](.claude/settings.json) setzen sie mechanisch durch: Schreibschutz für Secrets und Credential-Muster, kein Force-Push/Push auf `main`/`--no-verify`, automatisches Formatieren, Build und Tests vor dem Abschluss. Optional reviewt Claude Code Pull Requests headless ([`claude-review.yml`](.github/workflows/claude-review.yml)). |
 | **Sicherheit** | Alles lokal; Ports nur auf `127.0.0.1`. Externe Tools werden ohne Shell mit `ArgumentList` aufgerufen. Gespeicherte Dateien bekommen generierte Namen; Pfade werden gegen Traversal geprüft. Prompt behandelt Dokumenttext als Daten (Schutz gegen Prompt Injection aus PDFs). |
 
