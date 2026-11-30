@@ -11,7 +11,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app.py .
 
-RUN useradd --create-home --uid 10001 ocr && chown -R ocr /app
+# Create the model cache folder before the volume is mounted, so the named volume
+# inherits ocr's ownership. Otherwise Docker creates it as root and the download fails.
+RUN useradd --create-home --uid 10001 ocr \
+    && mkdir -p /home/ocr/.paddlex /home/ocr/.cache \
+    && chown -R ocr:ocr /app /home/ocr
 USER ocr
 
 # PaddleOCR downloads its models on first start into the user's home; mount a volume there.

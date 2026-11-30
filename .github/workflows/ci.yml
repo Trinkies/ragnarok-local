@@ -99,6 +99,13 @@ jobs:
           done
       - name: Build web image
         run: docker build -t ragnarok-web:ci .
+      - name: PaddleOCR image - model cache volume is writable by the service user
+        run: |
+          docker build -t ragnarok-paddleocr:ci services/paddleocr
+          docker volume create paddle-ci
+          docker run --rm -v paddle-ci:/home/ocr/.paddlex ragnarok-paddleocr:ci \
+            sh -c 'mkdir -p /home/ocr/.paddlex/temp && touch /home/ocr/.paddlex/temp/ok && id -un'
+          docker run --rm ragnarok-paddleocr:ci python -c "import paddleocr; print('paddleocr import ok')"
       - name: Smoke test web image (liveness without dependencies)
         run: |
           docker run -d --name web -p 8080:8080 ragnarok-web:ci
