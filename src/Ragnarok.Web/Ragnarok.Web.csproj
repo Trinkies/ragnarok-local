@@ -1,4 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <!-- .NET 10 ships blazor.web.js as a static web asset and only adds it when restore sees .razor files.
+         The Dockerfile restores from the .csproj alone (layer caching), so request the assets explicitly. -->
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Ragnarok.Application\Ragnarok.Application.csproj" />
     <ProjectReference Include="..\Ragnarok.Infrastructure\Ragnarok.Infrastructure.csproj" />
