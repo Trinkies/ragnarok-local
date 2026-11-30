@@ -65,6 +65,28 @@ public sealed class WebAppTests(WebAppFactory factory) : IClassFixture<WebAppFac
         Assert.Contains("\"qdrant\"", body, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Without blazor.web.js the page renders but nothing is clickable. In .NET 10 the script is
+    /// fingerprinted, so a hard-coded path returns 404; every script the page references must load.
+    /// </summary>
+    [Fact]
+    public async Task Page_ReferencesBlazorScriptThatLoads()
+    {
+        using var client = factory.CreateClient();
+        var html = await client.GetStringAsync(new Uri("/chat", UriKind.Relative));
+
+        var scripts = System.Text.RegularExpressions.Regex.Matches(html, "<script[^>]+src=\"([^\"]+)\"")
+            .Select(m => m.Groups[1].Value)
+            .ToList();
+
+        Assert.Contains(scripts, s => s.Contains("blazor.web", StringComparison.Ordinal));
+        foreach (var src in scripts)
+        {
+            var response = await client.GetAsync(new Uri("/" + src.TrimStart('/'), UriKind.Relative));
+            Assert.True(response.IsSuccessStatusCode, $"{src} returned {(int)response.StatusCode}");
+        }
+    }
+
     [Theory]
     [InlineData("/chat", "Neue Unterhaltung")]
     [InlineData("/admin/documents", "PDFs hochladen")]
