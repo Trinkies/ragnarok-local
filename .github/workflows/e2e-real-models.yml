@@ -36,6 +36,16 @@ jobs:
       CHAT_MODEL: ${{ inputs.chat_model || 'llama3.2' }}
       EMBEDDING_MODEL: ${{ inputs.embedding_model || 'nomic-embed-text' }}
     steps:
+      # The PaddleOCR image plus Ollama models need ~15 GB; the hosted runner ships with
+      # toolchains we do not use (Android SDK, GHC, CodeQL, Swift, Boost).
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
+                      /usr/share/swift /usr/local/share/boost /usr/local/share/powershell/Modules/Az* || true
+          docker image prune -af > /dev/null
+          df -h /
+
       - uses: actions/checkout@v7
 
       - uses: actions/setup-dotnet@v6
