@@ -93,3 +93,4 @@ code { background: #eef0f3; padding: .1rem .3rem; border-radius: 4px; }
   .chat-layout { grid-template-columns: 1fr; }
   .sessions { max-height: 30vh; }
 }
+.searched { margin-top: .4rem; font-size: .85rem; }

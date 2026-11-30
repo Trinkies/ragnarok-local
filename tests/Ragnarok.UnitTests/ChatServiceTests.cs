@@ -68,6 +68,33 @@ public sealed class ChatServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AskAsync_OnlyCitedSourcesAreMarked_AndStored()
+    {
+        _vectors.Hits = [Hit("Entkalken nach 200 Bezügen.", page: 3, score: 0.8f), Hit("Garantie 24 Monate.", page: 7, score: 0.6f)];
+        var sessionId = await CreateSessionAsync();
+        var service = CreateService(new FakeChatModel("Nach 200 Bezügen [1]."));
+
+        var events = await CollectAsync(service.AskAsync(sessionId, "Wann entkalken?", CancellationToken.None));
+
+        var completed = Assert.IsType<AnswerCompleted>(events[^1]);
+        Assert.Equal(new[] { true, false }, completed.Sources.Select(s => s.Cited));
+        var stored = await new ChatSessionService(_db, TimeProvider.System).GetMessagesAsync(sessionId, CancellationToken.None);
+        Assert.Equal(3, Assert.Single(stored[^1].Sources, s => s.Cited).PageNumber);
+    }
+
+    [Fact]
+    public async Task AskAsync_Refusal_CitesNothingEvenWithSearchHits()
+    {
+        _vectors.Hits = [Hit("Garantie 24 Monate.", page: 7, score: 0.5f)];
+        var sessionId = await CreateSessionAsync();
+        var service = CreateService(new FakeChatModel(PromptBuilder.NoContextAnswer));
+
+        var events = await CollectAsync(service.AskAsync(sessionId, "Wer hat sie erfunden?", CancellationToken.None));
+
+        Assert.All(Assert.IsType<AnswerCompleted>(events[^1]).Sources, s => Assert.False(s.Cited));
+    }
+
+    [Fact]
     public async Task AskAsync_RetrievalFails_StillAnswersWithoutSources()
     {
         _embeddings.Fail = true;

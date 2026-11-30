@@ -10,8 +10,11 @@ using Ragnarok.Domain;
 
 namespace Ragnarok.Application.Chat;
 
-/// <summary>A source the answer is based on, shown under the answer.</summary>
-public sealed record SourceRef(int Number, Guid DocumentId, string FileName, int PageNumber, float Score, string Excerpt);
+/// <summary>
+/// A retrieved chunk that was sent to the model. <see cref="Cited"/> marks the ones the answer actually
+/// used (see <see cref="SourceAttribution"/>); only those are shown as sources.
+/// </summary>
+public sealed record SourceRef(int Number, Guid DocumentId, string FileName, int PageNumber, float Score, string Excerpt, bool Cited = false);
 
 /// <summary>Events streamed to the UI while an answer is generated.</summary>
 public abstract record ChatEvent;
@@ -20,7 +23,8 @@ public sealed record SourcesFound(IReadOnlyList<SourceRef> Sources) : ChatEvent;
 
 public sealed record TokenReceived(string Text) : ChatEvent;
 
-public sealed record AnswerCompleted(Guid MessageId) : ChatEvent;
+/// <summary>The answer is stored; <see cref="Sources"/> now carries which ones were cited.</summary>
+public sealed record AnswerCompleted(Guid MessageId, IReadOnlyList<SourceRef> Sources) : ChatEvent;
 
 /// <summary>
 /// The RAG loop: embed the question, retrieve similar chunks, build a grounded prompt,
@@ -71,8 +75,12 @@ public sealed class ChatService(
             yield return new TokenReceived(token);
         }
 
-        var messageId = await SaveAnswerAsync(sessionId, answer.ToString(), sources);
-        yield return new AnswerCompleted(messageId);
+        var answerText = answer.ToString();
+        var used = SourceAttribution.UsedSources(answerText, contextHits.Select(h => h.Payload.Text).ToList());
+        var attributed = sources.Select(s => s with { Cited = used.Contains(s.Number) }).ToList();
+
+        var messageId = await SaveAnswerAsync(sessionId, answerText, attributed);
+        yield return new AnswerCompleted(messageId, attributed);
     }
 
     private async Task<IReadOnlyList<SearchHit>> RetrieveAsync(string question, CancellationToken ct)
