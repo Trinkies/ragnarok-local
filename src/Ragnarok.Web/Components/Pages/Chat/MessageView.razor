@@ -11,16 +11,21 @@
     }
   </div>
 
-  @if (Sources.Count > 0)
+  @if (IsStreaming && Sources.Count > 0)
   {
-    <details class="sources" open="@IsStreaming">
-      <summary>@Sources.Count Quelle(n)</summary>
+    <div class="searched muted">Durchsuche @Sources.Count Abschnitt(e) …</div>
+  }
+  else if (!IsStreaming && CitedSources.Count > 0)
+  {
+    @* Only chunks the answer actually used; the rest were search hits, not sources. *@
+    <details class="sources" open>
+      <summary>@CitedSources.Count Quelle(n)</summary>
       <ol>
-        @foreach (var source in Sources)
+        @foreach (var source in CitedSources)
         {
           <li value="@source.Number">
             <span class="source-title">@source.FileName, S. @source.PageNumber</span>
-            <span class="score" title="Kosinus-Ähnlichkeit">@(source.Score.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))</span>
+            <span class="score" title="Kosinus-Ähnlichkeit zur Frage">@(source.Score.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))</span>
             <blockquote>@source.Excerpt</blockquote>
           </li>
         }
@@ -37,4 +42,6 @@
   [Parameter] public IReadOnlyList<SourceRef> Sources { get; set; } = [];
 
   [Parameter] public bool IsStreaming { get; set; }
+
+  private IReadOnlyList<SourceRef> CitedSources => Sources.Where(s => s.Cited).ToList();
 }
