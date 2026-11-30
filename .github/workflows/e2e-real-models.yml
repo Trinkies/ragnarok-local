@@ -1,5 +1,5 @@
 # Stage 2: the complete stack with real models (Ollama on CPU) and real OCR (PaddleOCR),
-# evaluated against tests/e2e/eval-set.json. Slow (~30-45 min), so nightly and on demand.
+# evaluated against tests/e2e/eval-set.json. Slow on the CPU-only runner (~40-60 min), so nightly and on demand.
 name: E2E with real models
 
 on:
@@ -11,6 +11,7 @@ on:
       - tests/e2e/eval-set.json
       - tests/Ragnarok.E2ETests/RealModelEvaluationTests.cs
       - services/paddleocr/**
+      - src/Ragnarok.Web/Components/Pages/Chat/**
       - .github/workflows/e2e-real-models.yml
   workflow_dispatch:
     inputs:
@@ -32,7 +33,7 @@ jobs:
   evaluate:
     name: RAG evaluation (real models)
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 100
     env:
       CHAT_MODEL: ${{ inputs.chat_model || 'llama3.2' }}
       EMBEDDING_MODEL: ${{ inputs.embedding_model || 'nomic-embed-text' }}

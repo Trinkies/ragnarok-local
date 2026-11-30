@@ -1,4 +1,4 @@
-<article class="message @(Role == ChatRole.User ? "user" : "assistant")">
+<article class="message @(Role == ChatRole.User ? "user" : "assistant")" data-streaming="@(IsStreaming ? "true" : "false")">
   <div class="role">@(Role == ChatRole.User ? "Du" : "Assistent")</div>
   <div class="text">
     @if (IsStreaming && string.IsNullOrEmpty(Content))
