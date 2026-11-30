@@ -87,8 +87,11 @@ jobs:
     needs: dotnet
     steps:
       - uses: actions/checkout@v7
-      - name: Validate compose file
-        run: docker compose config --quiet
+      - name: Validate compose files
+        run: |
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.gpu.yml config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml config --quiet
       - name: Check pinned images exist
         run: |
           for image in $(docker compose config --images | grep -v ragnarok-local); do
