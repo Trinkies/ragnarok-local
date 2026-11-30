@@ -34,7 +34,7 @@ public sealed record EvalResult(EvalCase Case, string Answer, IReadOnlyList<stri
 /// Writes a Markdown report (also shown as GitHub job summary) and fails below the thresholds.
 /// </summary>
 [Collection(BrowserCollection.Name)]
-public sealed class RealModelEvaluationTests(BrowserFixture fixture)
+public sealed class RealModelEvaluationTests(BrowserFixture fixture, ITestOutputHelper output)
 {
     private static readonly TimeSpan AnswerTimeout = TimeSpan.FromMinutes(5);
 
@@ -57,7 +57,7 @@ public sealed class RealModelEvaluationTests(BrowserFixture fixture)
             await BrowserFixture.CloseAsync(page, nameof(EvaluationSet_MeetsQualityThresholds));
             if (results.Count > 0)
             {
-                await WriteReportAsync(results);
+                output.WriteLine(await WriteReportAsync(results));
             }
         }
 
@@ -98,7 +98,7 @@ public sealed class RealModelEvaluationTests(BrowserFixture fixture)
             ? value
             : fallback;
 
-    private static async Task WriteReportAsync(IReadOnlyList<EvalResult> results)
+    private static async Task<string> WriteReportAsync(IReadOnlyList<EvalResult> results)
     {
         var retrieval = results.Where(r => r.RetrievalHit is not null).ToList();
         var sb = new StringBuilder();
@@ -109,8 +109,8 @@ public sealed class RealModelEvaluationTests(BrowserFixture fixture)
         sb.AppendLine(CultureInfo.InvariantCulture, $"- Antwortgenauigkeit: **{results.Count(r => r.AnswerCorrect)}/{results.Count}**");
         sb.AppendLine(CultureInfo.InvariantCulture, $"- Mittlere Antwortzeit: **{results.Average(r => r.Duration.TotalSeconds):0.0} s**");
         sb.AppendLine();
-        sb.AppendLine("| Frage | erwartete Quelle | Retrieval | Antwort | Zeit | Antwort (gekürzt) |");
-        sb.AppendLine("|---|---|---|---|---|---|");
+        sb.AppendLine("| Frage | erwartete Quelle | Retrieval | Antwort | Zeit | gefundene Quellen | Antwort (gekürzt) |");
+        sb.AppendLine("|---|---|---|---|---|---|---|");
         foreach (var r in results)
         {
             var retrievalMark = r.RetrievalHit switch { true => "✅", false => "❌", null => "–" };
@@ -121,10 +121,12 @@ public sealed class RealModelEvaluationTests(BrowserFixture fixture)
             }
 
             sb.AppendLine(CultureInfo.InvariantCulture,
-                $"| {r.Case.Question} | {r.Case.ExpectedSource ?? "(keine, Ablehnung erwartet)"} | {retrievalMark} | {(r.AnswerCorrect ? "✅" : "❌")} | {r.Duration.TotalSeconds:0} s | {answer} |");
+                $"| {r.Case.Question} | {r.Case.ExpectedSource ?? "(keine, Ablehnung erwartet)"} | {retrievalMark} | {(r.AnswerCorrect ? "✅" : "❌")} | {r.Duration.TotalSeconds:0} s | {string.Join("; ", r.Sources)} | {answer} |");
         }
 
         Directory.CreateDirectory(BrowserFixture.ArtifactDirectory);
-        await File.WriteAllTextAsync(Path.Combine(BrowserFixture.ArtifactDirectory, "eval-report.md"), sb.ToString());
+        var report = sb.ToString();
+        await File.WriteAllTextAsync(Path.Combine(BrowserFixture.ArtifactDirectory, "eval-report.md"), report);
+        return report;
     }
 }

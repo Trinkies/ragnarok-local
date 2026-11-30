@@ -10,6 +10,7 @@ on:
     paths:
       - tests/e2e/eval-set.json
       - tests/Ragnarok.E2ETests/RealModelEvaluationTests.cs
+      - services/paddleocr/**
       - .github/workflows/e2e-real-models.yml
   workflow_dispatch:
     inputs:
@@ -79,7 +80,7 @@ jobs:
         run: >
           dotnet test tests/Ragnarok.E2ETests -c Release --no-build
           --filter "FullyQualifiedName~RealModelEvaluationTests"
-          --logger "console;verbosity=normal" --results-directory TestResults
+          --logger "console;verbosity=detailed" --results-directory TestResults
 
       - name: Publish report as job summary
         if: always()
