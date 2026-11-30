@@ -1,0 +1,154 @@
+using System.Net;
+using System.Runtime.CompilerServices;
+using System.Text;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Ragnarok.Application.Abstractions;
+using Ragnarok.Infrastructure.Persistence;
+
+namespace Ragnarok.UnitTests;
+
+/// <summary>Real SQLite in memory: same SQL translation as production, no files.</summary>
+internal sealed class InMemoryDb : IAppDbContextFactory, IDisposable
+{
+    private readonly SqliteConnection _connection = new("Data Source=:memory:");
+    private readonly DbContextOptions<AppDbContext> _options;
+
+    public InMemoryDb()
+    {
+        _connection.Open();
+        _options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options;
+        using var db = new AppDbContext(_options);
+        db.Database.EnsureCreated();
+    }
+
+    public AppDbContext Create() => new(_options);
+
+    public Task<IAppDbContext> CreateAsync(CancellationToken ct) => Task.FromResult<IAppDbContext>(Create());
+
+    public void Dispose() => _connection.Dispose();
+}
+
+internal sealed class FakeEmbeddings : IEmbeddingModel
+{
+    public List<string> Inputs { get; } = [];
+
+    public bool Fail { get; set; }
+
+    public Task<float[]> EmbedAsync(string text, CancellationToken ct)
+    {
+        if (Fail)
+        {
+            throw new HttpRequestException("ollama down");
+        }
+
+        Inputs.Add(text);
+        return Task.FromResult(new[] { 0.1f, 0.2f, 0.3f });
+    }
+}
+
+internal sealed class FakeVectorStore : IVectorStore
+{
+    public List<VectorRecord> Records { get; } = [];
+
+    public List<Guid> DeletedDocuments { get; } = [];
+
+    public IReadOnlyList<SearchHit> Hits { get; set; } = [];
+
+    public int? EnsuredSize { get; private set; }
+
+    public Task EnsureCollectionAsync(int vectorSize, CancellationToken ct)
+    {
+        EnsuredSize = vectorSize;
+        return Task.CompletedTask;
+    }
+
+    public Task UpsertAsync(IReadOnlyList<VectorRecord> records, CancellationToken ct)
+    {
+        Records.AddRange(records);
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<SearchHit>> SearchAsync(float[] queryVector, int topK, float minScore, CancellationToken ct) =>
+        Task.FromResult(Hits);
+
+    public Task DeleteByDocumentAsync(Guid documentId, CancellationToken ct)
+    {
+        DeletedDocuments.Add(documentId);
+        Records.RemoveAll(r => r.Payload.DocumentId == documentId);
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class FakeChatModel(params string[] tokens) : IChatModel
+{
+    public IReadOnlyList<PromptMessage>? LastPrompt { get; private set; }
+
+    public async IAsyncEnumerable<string> StreamAsync(
+        IReadOnlyList<PromptMessage> messages, [EnumeratorCancellation] CancellationToken ct)
+    {
+        LastPrompt = messages;
+        foreach (var token in tokens)
+        {
+            await Task.Yield();
+            yield return token;
+        }
+    }
+}
+
+internal sealed class FakePdf(params string[] pages) : IPdfTextExtractor
+{
+    public List<int> RenderedPages { get; } = [];
+
+    public Task<IReadOnlyList<string>> ExtractPagesAsync(string pdfPath, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<string>>(pages);
+
+    public Task<string> RenderPageAsync(string pdfPath, int pageNumber, CancellationToken ct)
+    {
+        RenderedPages.Add(pageNumber);
+        var path = Path.Combine(Path.GetTempPath(), $"fake-page-{Guid.NewGuid():N}.png");
+        File.WriteAllBytes(path, [1, 2, 3]);
+        return Task.FromResult(path);
+    }
+}
+
+internal sealed class FakeOcr(string name, Func<string> recognize) : IOcrEngine
+{
+    public int Calls { get; private set; }
+
+    public string Name => name;
+
+    public Task<string> RecognizeAsync(string imagePath, CancellationToken ct)
+    {
+        Calls++;
+        return Task.FromResult(recognize());
+    }
+}
+
+internal sealed class FakeFileStore : IDocumentFileStore
+{
+    public string GetAbsolutePath(string storagePath) => "/fake/" + storagePath;
+
+    public Task<StoredFile> SaveAsync(string originalFileName, Stream content, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public void Delete(string storagePath)
+    {
+    }
+}
+
+/// <summary>Returns canned HTTP responses and records the requests.</summary>
+internal sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+{
+    public List<(HttpMethod Method, string Path, string Body)> Requests { get; } = [];
+
+    public static HttpResponseMessage Json(string json, HttpStatusCode status = HttpStatusCode.OK) =>
+        new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+        Requests.Add((request.Method, request.RequestUri!.PathAndQuery, body));
+        return respond(request);
+    }
+}

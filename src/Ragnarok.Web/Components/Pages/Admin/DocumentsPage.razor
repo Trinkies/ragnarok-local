@@ -1,0 +1,184 @@
+@page "/admin/documents"
+@implements IAsyncDisposable
+@inject DocumentService DocumentService
+@inject IConfiguration Configuration
+@inject ILogger<DocumentsPage> Logger
+
+<PageTitle>Dokumente · ragnarok-local</PageTitle>
+
+<h1>Dokumente</h1>
+<p class="muted">
+  PDFs werden lokal gespeichert, mit Poppler gelesen und bei gescannten Seiten per OCR erkannt
+  (PaddleOCR, Fallback Tesseract). Danach werden sie in Abschnitte zerlegt, eingebettet und in Qdrant indiziert.
+</p>
+
+<div class="upload">
+  <label class="btn primary">
+    PDFs hochladen
+    <InputFile OnChange="UploadAsync" multiple accept=".pdf,application/pdf" disabled="@_uploading" class="visually-hidden" />
+  </label>
+  @if (_uploading)
+  {
+    <span class="muted">Lade hoch …</span>
+  }
+</div>
+
+@foreach (var notice in _notices)
+{
+  <div class="alert">@notice</div>
+}
+
+@if (_documents.Count == 0)
+{
+  <p class="empty">Noch keine Dokumente. Zum Ausprobieren liegen Beispiel-PDFs im Ordner <code>samples/</code>.</p>
+}
+else
+{
+  <table class="documents">
+    <thead>
+      <tr>
+        <th>Datei</th>
+        <th>Status</th>
+        <th class="num">Seiten</th>
+        <th class="num">davon OCR</th>
+        <th class="num">Abschnitte</th>
+        <th class="num">Größe</th>
+        <th>Hochgeladen</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      @foreach (var doc in _documents)
+      {
+        <tr>
+          <td>@doc.FileName</td>
+          <td>
+            <span class="status @(doc.Status.ToString().ToLowerInvariant())">@StatusText(doc.Status)</span>
+            @if (doc.Error is not null)
+            {
+              <div class="error-text">@doc.Error</div>
+            }
+          </td>
+          <td class="num">@doc.PageCount</td>
+          <td class="num">@doc.OcrPageCount</td>
+          <td class="num">@doc.ChunkCount</td>
+          <td class="num">@FormatSize(doc.SizeBytes)</td>
+          <td>@(doc.UploadedAtUtc.ToLocalTime().ToString("g", German))</td>
+          <td class="actions">
+            <button class="btn small" @onclick="() => ReingestAsync(doc.Id)" disabled="@IsActive(doc.Status)">Neu einlesen</button>
+            <button class="btn small danger" @onclick="() => DeleteAsync(doc.Id)" disabled="@IsActive(doc.Status)">Löschen</button>
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+}
+
+@code {
+  private static readonly System.Globalization.CultureInfo German = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+  private IReadOnlyList<DocumentDto> _documents = [];
+  private readonly List<string> _notices = [];
+  private bool _uploading;
+  private PeriodicTimer? _timer;
+  private readonly CancellationTokenSource _cts = new();
+
+  protected override async Task OnInitializedAsync()
+  {
+    await RefreshAsync();
+    _ = PollWhileProcessingAsync();
+  }
+
+  private async Task UploadAsync(InputFileChangeEventArgs e)
+  {
+    _uploading = true;
+    _notices.Clear();
+    var maxBytes = Configuration.GetValue("Upload:MaxFileSizeMb", 100) * 1024L * 1024L;
+
+    foreach (var file in e.GetMultipleFiles(maximumFileCount: 50))
+    {
+      try
+      {
+        // Buffer to a temp file: the upload stream is not seekable and PDFs can be large.
+        var tempPath = Path.GetTempFileName();
+        await using var temp = new FileStream(tempPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
+        await using (var browserStream = file.OpenReadStream(maxBytes, _cts.Token))
+        {
+          await browserStream.CopyToAsync(temp, _cts.Token);
+        }
+
+        temp.Position = 0;
+        var result = await DocumentService.UploadAsync(file.Name, temp, _cts.Token);
+        _notices.Add(result.Message);
+      }
+      catch (IOException ex)
+      {
+        Logger.LogWarning(ex, "Upload of {FileName} failed", file.Name);
+        _notices.Add($"{file.Name}: Upload fehlgeschlagen (maximal {maxBytes / 1024 / 1024} MB).");
+      }
+    }
+
+    _uploading = false;
+    await RefreshAsync();
+  }
+
+  private async Task ReingestAsync(Guid id)
+  {
+    await DocumentService.ReingestAsync(id, _cts.Token);
+    await RefreshAsync();
+  }
+
+  private async Task DeleteAsync(Guid id)
+  {
+    await DocumentService.DeleteAsync(id, _cts.Token);
+    await RefreshAsync();
+  }
+
+  private async Task RefreshAsync() => _documents = await DocumentService.ListAsync(_cts.Token);
+
+  /// <summary>Refreshes the table every two seconds while documents are being processed.</summary>
+  private async Task PollWhileProcessingAsync()
+  {
+    _timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+    try
+    {
+      while (await _timer.WaitForNextTickAsync(_cts.Token))
+      {
+        if (!_documents.Any(d => IsActive(d.Status)))
+        {
+          continue;
+        }
+
+        await RefreshAsync();
+        await InvokeAsync(StateHasChanged);
+      }
+    }
+    catch (OperationCanceledException)
+    {
+      // Page closed.
+    }
+  }
+
+  private static bool IsActive(DocumentStatus status) => status is DocumentStatus.Queued or DocumentStatus.Processing;
+
+  private static string StatusText(DocumentStatus status) => status switch
+  {
+    DocumentStatus.Queued => "Wartet",
+    DocumentStatus.Processing => "Wird verarbeitet",
+    DocumentStatus.Ready => "Bereit",
+    DocumentStatus.Failed => "Fehler",
+    _ => status.ToString(),
+  };
+
+  private static string FormatSize(long bytes) => bytes switch
+  {
+    < 1024 * 1024 => $"{bytes / 1024.0:0} KB",
+    _ => $"{bytes / 1024.0 / 1024.0:0.0} MB",
+  };
+
+  public async ValueTask DisposeAsync()
+  {
+    await _cts.CancelAsync();
+    _timer?.Dispose();
+    _cts.Dispose();
+  }
+}

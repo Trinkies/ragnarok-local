@@ -1,0 +1,143 @@
+using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Extensions.Options;
+using Ragnarok.Application.Abstractions;
+
+namespace Ragnarok.Infrastructure.Ollama;
+
+public sealed class OllamaOptions
+{
+    public const string SectionName = "Ollama";
+
+    public Uri BaseUrl { get; set; } = new("http://localhost:11434");
+
+    public string ChatModel { get; set; } = "llama3.2";
+
+    public string EmbeddingModel { get; set; } = "nomic-embed-text";
+
+    /// <summary>Context window requested from Ollama. Its default (2048) is too small for RAG prompts.</summary>
+    public int NumCtx { get; set; } = 8192;
+
+    public double Temperature { get; set; } = 0.2;
+}
+
+/// <summary>Talks to a local Ollama server via its REST API. No data leaves the machine.</summary>
+public sealed class OllamaClient(HttpClient http, IOptions<OllamaOptions> options) : IChatModel, IEmbeddingModel
+{
+    private readonly OllamaOptions _options = options.Value;
+
+    public async Task<float[]> EmbedAsync(string text, CancellationToken ct)
+    {
+        var request = new EmbedRequest(_options.EmbeddingModel, text);
+        using var response = await http.PostAsJsonAsync("api/embed", request, OllamaJson.Options, ct);
+        await EnsureSuccessAsync(response, ct);
+
+        var body = await response.Content.ReadFromJsonAsync<EmbedResponse>(OllamaJson.Options, ct);
+        if (body?.Embeddings is not [var first, ..] || first.Length == 0)
+        {
+            throw new InvalidOperationException($"Ollama returned no embedding for model '{_options.EmbeddingModel}'.");
+        }
+
+        return first;
+    }
+
+    public async IAsyncEnumerable<string> StreamAsync(
+        IReadOnlyList<PromptMessage> messages,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        var request = new ChatRequest(
+            _options.ChatModel,
+            messages.Select(m => new ChatMessageDto(m.Role, m.Content)).ToList(),
+            Stream: true,
+            new ChatRequestOptions(_options.NumCtx, _options.Temperature));
+
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/chat")
+        {
+            Content = JsonContent.Create(request, options: OllamaJson.Options),
+        };
+        using var response = await http.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, ct);
+        await EnsureSuccessAsync(response, ct);
+
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+        using var reader = new StreamReader(stream);
+
+        while (await reader.ReadLineAsync(ct) is { } line)
+        {
+            var chunk = ParseStreamLine(line);
+            if (chunk is null)
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(chunk.Value.Token))
+            {
+                yield return chunk.Value.Token;
+            }
+
+            if (chunk.Value.Done)
+            {
+                yield break;
+            }
+        }
+    }
+
+    /// <summary>Parses one NDJSON line of Ollama's streaming chat response.</summary>
+    internal static (string? Token, bool Done)? ParseStreamLine(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            return null;
+        }
+
+        var chunk = JsonSerializer.Deserialize<ChatStreamChunk>(line, OllamaJson.Options);
+        if (chunk is null)
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrEmpty(chunk.Error))
+        {
+            throw new InvalidOperationException($"Ollama error: {chunk.Error}");
+        }
+
+        return (chunk.Message?.Content, chunk.Done);
+    }
+
+    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        var body = await response.Content.ReadAsStringAsync(ct);
+        throw new HttpRequestException(
+            $"Ollama returned {(int)response.StatusCode}: {body}. Is the model pulled (ollama pull)?",
+            null,
+            response.StatusCode);
+    }
+
+    private sealed record EmbedRequest(string Model, string Input);
+
+    private sealed record EmbedResponse(float[][]? Embeddings);
+
+    private sealed record ChatRequest(string Model, IReadOnlyList<ChatMessageDto> Messages, bool Stream, ChatRequestOptions Options);
+
+    private sealed record ChatMessageDto(string Role, string Content);
+
+    private sealed record ChatRequestOptions(
+        [property: JsonPropertyName("num_ctx")] int NumCtx,
+        double Temperature);
+
+    private sealed record ChatStreamChunk(ChatMessageDto? Message, bool Done, string? Error);
+}
+
+internal static class OllamaJson
+{
+    public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+}

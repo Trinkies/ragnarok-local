@@ -1,0 +1,40 @@
+<article class="message @(Role == ChatRole.User ? "user" : "assistant")">
+  <div class="role">@(Role == ChatRole.User ? "Du" : "Assistent")</div>
+  <div class="text">
+    @if (IsStreaming && string.IsNullOrEmpty(Content))
+    {
+      <span class="typing" aria-label="Antwort wird erzeugt">●●●</span>
+    }
+    else
+    {
+      @Content
+    }
+  </div>
+
+  @if (Sources.Count > 0)
+  {
+    <details class="sources" open="@IsStreaming">
+      <summary>@Sources.Count Quelle(n)</summary>
+      <ol>
+        @foreach (var source in Sources)
+        {
+          <li value="@source.Number">
+            <span class="source-title">@source.FileName, S. @source.PageNumber</span>
+            <span class="score" title="Kosinus-Ähnlichkeit">@(source.Score.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))</span>
+            <blockquote>@source.Excerpt</blockquote>
+          </li>
+        }
+      </ol>
+    </details>
+  }
+</article>
+
+@code {
+  [Parameter, EditorRequired] public ChatRole Role { get; set; }
+
+  [Parameter] public string Content { get; set; } = string.Empty;
+
+  [Parameter] public IReadOnlyList<SourceRef> Sources { get; set; } = [];
+
+  [Parameter] public bool IsStreaming { get; set; }
+}

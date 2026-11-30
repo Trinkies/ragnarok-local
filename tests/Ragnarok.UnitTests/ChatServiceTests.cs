@@ -1,0 +1,121 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Ragnarok.Application.Abstractions;
+using Ragnarok.Application.Chat;
+using Ragnarok.Application.Options;
+using Ragnarok.Domain;
+
+namespace Ragnarok.UnitTests;
+
+public sealed class ChatServiceTests : IDisposable
+{
+    private readonly InMemoryDb _db = new();
+    private readonly FakeEmbeddings _embeddings = new();
+    private readonly FakeVectorStore _vectors = new();
+
+    [Fact]
+    public async Task AskAsync_EmitsSourcesBeforeTokensAndCompletes()
+    {
+        _vectors.Hits = [Hit("Entkalken alle 200 Bezüge.", page: 7, score: 0.8f)];
+        var sessionId = await CreateSessionAsync();
+        var service = CreateService(new FakeChatModel("Alle ", "200 Bezüge [1]."));
+
+        var events = await CollectAsync(service.AskAsync(sessionId, "Wann entkalken?", CancellationToken.None));
+
+        var sources = Assert.IsType<SourcesFound>(events[0]);
+        Assert.Equal(7, Assert.Single(sources.Sources).PageNumber);
+        Assert.Equal("Alle 200 Bezüge [1].", string.Concat(events.OfType<TokenReceived>().Select(t => t.Text)));
+        Assert.IsType<AnswerCompleted>(events[^1]);
+    }
+
+    [Fact]
+    public async Task AskAsync_PersistsQuestionAnswerAndSources_AndSetsTitle()
+    {
+        _vectors.Hits = [Hit("Text", page: 3, score: 0.9f)];
+        var sessionId = await CreateSessionAsync();
+        var service = CreateService(new FakeChatModel("Antwort"));
+
+        await CollectAsync(service.AskAsync(sessionId, "  Wie entkalke ich?  ", CancellationToken.None));
+
+        await using var db = _db.Create();
+        var session = await db.ChatSessions.Include(s => s.Messages).SingleAsync(s => s.Id == sessionId);
+        Assert.Equal("Wie entkalke ich?", session.Title);
+        var messages = session.Messages.OrderBy(m => m.CreatedAtUtc).ToList();
+        Assert.Equal(ChatRole.User, messages[0].Role);
+        Assert.Equal("Wie entkalke ich?", messages[0].Content);
+        Assert.Equal(ChatRole.Assistant, messages[1].Role);
+        Assert.Equal("Antwort", messages[1].Content);
+        Assert.Contains("\"pageNumber\":3", messages[1].SourcesJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AskAsync_SystemPromptContainsRetrievedChunksAndHistoryIsSent()
+    {
+        _vectors.Hits = [Hit("Der Wassertank fasst 1,8 Liter.", page: 2, score: 0.7f)];
+        var sessionId = await CreateSessionAsync();
+        var model = new FakeChatModel("ok");
+        var service = CreateService(model);
+
+        await CollectAsync(service.AskAsync(sessionId, "Erste Frage", CancellationToken.None));
+        await CollectAsync(service.AskAsync(sessionId, "Zweite Frage", CancellationToken.None));
+
+        var prompt = model.LastPrompt!;
+        Assert.Equal("system", prompt[0].Role);
+        Assert.Contains("1,8 Liter", prompt[0].Content, StringComparison.Ordinal);
+        Assert.Equal(
+            new[] { "user:Erste Frage", "assistant:ok", "user:Zweite Frage" },
+            prompt.Skip(1).Select(m => $"{m.Role}:{m.Content}"));
+    }
+
+    [Fact]
+    public async Task AskAsync_RetrievalFails_StillAnswersWithoutSources()
+    {
+        _embeddings.Fail = true;
+        var sessionId = await CreateSessionAsync();
+        var model = new FakeChatModel(PromptBuilder.NoContextAnswer);
+        var service = CreateService(model);
+
+        var events = await CollectAsync(service.AskAsync(sessionId, "Frage", CancellationToken.None));
+
+        Assert.Empty(Assert.IsType<SourcesFound>(events[0]).Sources);
+        Assert.Contains("no matching sources", model.LastPrompt![0].Content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AskAsync_UnknownSession_Throws()
+    {
+        var service = CreateService(new FakeChatModel("x"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CollectAsync(service.AskAsync(Guid.NewGuid(), "Frage", CancellationToken.None)));
+    }
+
+    private ChatService CreateService(FakeChatModel model) =>
+        new(
+            _db,
+            _embeddings,
+            _vectors,
+            model,
+            Microsoft.Extensions.Options.Options.Create(new RagOptions()),
+            TimeProvider.System,
+            NullLogger<ChatService>.Instance);
+
+    private async Task<Guid> CreateSessionAsync() =>
+        await new ChatSessionService(_db, TimeProvider.System).CreateAsync(CancellationToken.None);
+
+    private static SearchHit Hit(string text, int page, float score) =>
+        new(new ChunkPayload(Guid.NewGuid(), "handbuch.pdf", page, 0, text, IsOcr: false), score);
+
+    private static async Task<List<ChatEvent>> CollectAsync(IAsyncEnumerable<ChatEvent> events)
+    {
+        var list = new List<ChatEvent>();
+        await foreach (var e in events)
+        {
+            list.Add(e);
+        }
+
+        return list;
+    }
+
+    public void Dispose() => _db.Dispose();
+}

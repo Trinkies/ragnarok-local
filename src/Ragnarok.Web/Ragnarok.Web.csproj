@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="..\Ragnarok.Application\Ragnarok.Application.csproj" />
+    <ProjectReference Include="..\Ragnarok.Infrastructure\Ragnarok.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ragnarok.IntegrationTests" />
+  </ItemGroup>
+</Project>

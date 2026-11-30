@@ -1,0 +1,9 @@
+title = "ragnarok-local gitleaks config"
+
+[extend]
+useDefault = true
+
+# The hook tests contain deliberately fake credentials to prove the guardrails work.
+[allowlist]
+description = "Hook test fixtures"
+paths = ['''tests/hooks/test-hooks\.sh''']

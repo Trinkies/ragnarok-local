@@ -1,0 +1,19 @@
+@inherits LayoutComponentBase
+
+<div class="shell">
+  <nav class="topbar">
+    <a class="brand" href="">ragnarok<span>·local</span></a>
+    <NavLink href="" Match="NavLinkMatch.Prefix" class="navlink" ActiveClass="active">Chat</NavLink>
+    <NavLink href="admin/documents" class="navlink" ActiveClass="active">Dokumente</NavLink>
+    <span class="badge-local" title="Alle Modelle laufen lokal. Keine Daten verlassen den Rechner.">100&nbsp;% lokal</span>
+  </nav>
+  <main class="content">
+    @Body
+  </main>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+  Ein unerwarteter Fehler ist aufgetreten.
+  <a href="." class="reload">Neu laden</a>
+  <span class="dismiss">✕</span>
+</div>

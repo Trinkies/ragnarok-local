@@ -1,0 +1,74 @@
+# One command:  docker compose up -d --build   →   http://localhost:8080
+#
+# All ports are bound to 127.0.0.1 only: documents and models stay on this machine.
+# Model names and the web port can be changed in a .env file (see .env.example).
+
+name: ragnarok-local
+
+services:
+  web:
+    build: .
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    environment:
+      Ollama__BaseUrl: http://ollama:11434
+      Ollama__ChatModel: ${CHAT_MODEL:-llama3.2}
+      Ollama__EmbeddingModel: ${EMBEDDING_MODEL:-nomic-embed-text}
+      Qdrant__BaseUrl: http://qdrant:6333
+      Ocr__PaddleOcrUrl: http://paddleocr:8866
+    volumes:
+      - appdata:/data
+    depends_on:
+      ollama-init:
+        condition: service_completed_successfully
+      qdrant:
+        condition: service_started
+      paddleocr:
+        condition: service_started
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:0.40.19
+    volumes:
+      - ollama:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # Pulls the models once; later starts only check that they are present.
+  ollama-init:
+    image: ollama/ollama:0.40.19
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - ollama pull ${CHAT_MODEL:-llama3.2} && ollama pull ${EMBEDDING_MODEL:-nomic-embed-text}
+    restart: "no"
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.2
+    volumes:
+      - qdrant:/qdrant/storage
+    ports:
+      - "127.0.0.1:6333:6333"
+    restart: unless-stopped
+
+  paddleocr:
+    build: services/paddleocr
+    volumes:
+      - paddlemodels:/home/ocr/.paddlex
+    restart: unless-stopped
+
+volumes:
+  appdata:
+  ollama:
+  qdrant:
+  paddlemodels:

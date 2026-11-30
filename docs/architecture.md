@@ -1,0 +1,51 @@
+# Architektur und Designentscheidungen
+
+## Schichten
+
+```mermaid
+flowchart TB
+    Web[Ragnarok.Web<br/>Blazor · Composition Root] --> App[Ragnarok.Application<br/>Use Cases · Ports]
+    Web --> Infra[Ragnarok.Infrastructure<br/>Adapter]
+    Infra --> App
+    App --> Domain[Ragnarok.Domain<br/>Entitäten]
+```
+
+Die Application-Schicht kennt nur Ports (`IChatModel`, `IEmbeddingModel`, `IVectorStore`, `IPdfTextExtractor`, `IOcrEngine`, …).
+Dadurch lässt sich der komplette RAG-Ablauf mit Fakes testen, und ein Wechsel etwa von Qdrant zu pgvector betrifft nur einen Adapter.
+
+## Ablauf einer Frage
+
+```mermaid
+sequenceDiagram
+    participant U as Browser
+    participant C as ChatService
+    participant O as Ollama
+    participant Q as Qdrant
+    participant D as SQLite
+    U->>C: Frage
+    C->>D: Frage speichern, Verlauf laden
+    C->>O: Embedding der Frage
+    C->>Q: Top-k Suche (Kosinus, Mindestscore)
+    C-->>U: Quellen (vor dem ersten Token)
+    C->>O: System-Prompt + Verlauf + Frage (stream)
+    O-->>C: Tokens
+    C-->>U: Tokens
+    C->>D: Antwort + verwendete Quellen speichern
+```
+
+## Entscheidungen
+
+| Thema | Entscheidung | Begründung |
+|---|---|---|
+| LLM-Laufzeit | Ollama über REST | Einfache Modellverwaltung, CPU und GPU, kein Cloud-Zugriff. |
+| Vektordatenbank | Qdrant über REST | Payload-Filter (Löschen pro Dokument), Score-Threshold, eigener Container. REST statt gRPC-SDK hält die Abhängigkeiten klein und ist gut stubbar. |
+| Metadaten | SQLite + EF Core | Kein Passwort, keine weitere Infrastruktur; Provider austauschbar. `DateTime` (UTC) statt `DateTimeOffset`, weil SQLite danach nicht sortieren kann. |
+| Text aus PDF | Poppler `pdftotext -layout` | Robust, schnell, behält Spaltenreihenfolge; Seiten per Form Feed getrennt → exakte Seitenzitate. |
+| OCR | PaddleOCR als Sidecar, Tesseract als Fallback | PaddleOCR erkennt Scans und Fotos deutlich besser, braucht aber Python. Tesseract läuft im Web-Container und springt ein, wenn der Sidecar fehlt. Die Layout-Pipeline (PP-Structure) ist auf CPU zu langsam und bewusst nicht im Einsatz. |
+| Chunking | pro Seite, ≈1000 Zeichen, 150 Überlappung | Chunks überschreiten nie eine Seitengrenze, dadurch stimmen die Zitate. Schnitte bevorzugt an Absatz-, dann Satz-, dann Wortgrenzen. |
+| Embedding-Text | nur der Chunk-Text | Metadaten im Embedding verschieben den Vektor weg vom Inhalt; Datei und Seite stehen in der Payload. |
+| Kontext | Budget in Zeichen | Kleine lokale Modelle verlieren still Kontext, wenn `num_ctx` überläuft. Erst die besten Treffer, dann der neueste Verlauf. |
+| Prompt | nummerierte Quellen, Zitierpflicht, feste Ablehnung | Reduziert Halluzinationen und macht Antworten prüfbar. Quellentext wird als Daten markiert (Prompt-Injection aus PDFs). |
+| Hintergrundverarbeitung | `Channel<Guid>` + `BackgroundService` | Upload antwortet sofort; ein Dokument nach dem anderen, damit Chat-Antworten nicht ausgebremst werden. Unfertige Dokumente werden nach einem Neustart erneut eingereiht. |
+| Wechsel des Embedding-Modells | wird erkannt und abgelehnt | `EnsureCollectionAsync` vergleicht die Vektorgröße und fordert ein Neu-Einlesen statt still falscher Treffer. |
+| Blazor Server + EF Core | DbContext pro Operation | Circuits leben lange; ein langlebiger DbContext wäre nicht threadsicher und würde veralten. |
