@@ -124,11 +124,32 @@ public sealed partial class UiTests(BrowserFixture fixture)
         }
     }
 
+    /// <summary>
+    /// Navigates and waits until the Blazor circuit is connected. Before that the page is only
+    /// prerendered HTML and clicks are silently lost.
+    /// </summary>
+    private static async Task GotoAsync(IPage page, string path)
+    {
+        await page.GotoAsync(path);
+        await Expect(page.Locator(".shell[data-interactive=true]")).ToBeAttachedAsync();
+    }
+
     private static async Task OpenNewConversationAsync(IPage page)
     {
-        await page.GotoAsync("/chat");
+        await GotoAsync(page, "/chat");
+        if (await page.Locator(".sessions li").CountAsync() > 0)
+        {
+            // /chat opens the most recent conversation; wait until that redirect has happened.
+            await Expect(page).ToHaveURLAsync(SessionUrl());
+        }
+
+        var before = page.Url;
+
         await page.GetByRole(AriaRole.Button, new() { Name = "+ Neue Unterhaltung" }).ClickAsync();
+
+        await Expect(page).Not.ToHaveURLAsync(before);
         await Expect(page).ToHaveURLAsync(SessionUrl());
+        await Expect(page.Locator(".shell[data-interactive=true]")).ToBeAttachedAsync();
     }
 
     private static async Task AskAsync(IPage page, string question)
@@ -143,7 +164,7 @@ public sealed partial class UiTests(BrowserFixture fixture)
     /// <summary>Uploads the samples unless they are already there, then waits until both are ready.</summary>
     private static async Task EnsureSamplesIngestedAsync(IPage page)
     {
-        await page.GotoAsync("/admin/documents");
+        await GotoAsync(page, "/admin/documents");
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Dokumente" })).ToBeVisibleAsync();
 
         var missing = new List<string>();
