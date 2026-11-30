@@ -5,6 +5,12 @@ name: E2E with real models
 on:
   schedule:
     - cron: "17 2 * * *"
+  # Also when the evaluation itself changes, so a new question is proven before it is merged.
+  pull_request:
+    paths:
+      - tests/e2e/eval-set.json
+      - tests/Ragnarok.E2ETests/RealModelEvaluationTests.cs
+      - .github/workflows/e2e-real-models.yml
   workflow_dispatch:
     inputs:
       chat_model:
