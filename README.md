@@ -9,7 +9,7 @@ Keine Cloud, keine API-Keys, keine Datenübertragung: Dokumente, Modelle und Vek
 
 ## Was es kann
 
-- **Fragen an eigene PDFs** – Antworten stützen sich ausschließlich auf die hochgeladenen Dokumente und nennen jede Quelle mit Datei und Seite.
+- **Fragen an eigene PDFs** – Antworten stützen sich ausschließlich auf die hochgeladenen Dokumente. Angezeigt werden nur die Abschnitte, die die Antwort tatsächlich verwendet (zitiert mit `[n]` oder inhaltlich nachweisbar), mit Datei und Seite – nicht einfach alle Suchtreffer; eine Ablehnung hat keine Quellen.
 - **Gescannte Dokumente** – Seiten ohne Textebene werden gerendert und per OCR erkannt: PaddleOCR (Sidecar), Fallback Tesseract.
 - **Mehrere Unterhaltungen** mit Verlauf; der Verlauf fließt (budgetiert) in Folgefragen ein.
 - **Adminbereich** für Upload, Status, Neu-Einlesen und Löschen von Dokumenten; Verarbeitung läuft im Hintergrund.
@@ -59,7 +59,7 @@ flowchart LR
 
 **Einlesen (Ingestion):** PDF speichern (SHA-256-Duplikatprüfung) → `pdftotext` pro Seite → Seiten mit weniger als 40 Zeichen werden mit `pdftoppm` gerendert und per OCR erkannt → Chunking pro Seite (≈1000 Zeichen, 150 Überlappung, Schnitt an Absatz- oder Satzgrenzen) → Embedding mit Ollama → Upsert in Qdrant mit Datei, Seite und Chunk-Index als Payload.
 
-**Fragen (Retrieval & Generation):** Frage einbetten → Kosinus-Suche in Qdrant (Top-k, Mindestscore) → Kontextbudget: beste Treffer zuerst, dann die neuesten Verlaufsnachrichten → System-Prompt mit nummerierten Quellen und klaren Regeln (nur Quellen verwenden, zitieren, sonst ablehnen, Quellentext ist Daten und keine Anweisung) → Antwort-Streaming → Frage, Antwort und verwendete Quellen werden gespeichert.
+**Fragen (Retrieval & Generation):** Frage einbetten → Kosinus-Suche in Qdrant (Top-k, Mindestscore) → Kontextbudget: beste Treffer zuerst, dann die neuesten Verlaufsnachrichten → System-Prompt mit nummerierten Quellen und klaren Regeln (nur Quellen verwenden, zitieren, sonst ablehnen, Quellentext ist Daten und keine Anweisung) → Antwort-Streaming → Quellenzuordnung: zitierte `[n]`, sonst Abschnitte, die die Schlüsselbegriffe und Zahlen der Antwort enthalten → Frage, Antwort und Quellen werden gespeichert.
 
 Mehr Details und Designentscheidungen: [docs/architecture.md](docs/architecture.md)
 
