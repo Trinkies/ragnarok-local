@@ -80,6 +80,16 @@ Dann <http://localhost:8080> öffnen, unter **Dokumente** die Beispiel-PDFs aus 
 - „Welcher Härtegrad wurde gemessen?“ – steht nur im Scan, also nur per OCR auffindbar.
 
 Mit NVIDIA-GPU: `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build`.
+
+**AMD Radeon (oder Ollama ohne Docker):** Unter Docker Desktop lässt sich eine Radeon-GPU nicht an den Ollama-Container durchreichen. Dann Ollama nativ installieren (nutzt ROCm oder Vulkan), die Modelle dort laden und nur die übrigen Dienste in Docker starten:
+
+```powershell
+ollama pull llama3.2
+ollama pull nomic-embed-text
+docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml up -d --build web qdrant paddleocr
+```
+
+Erreicht die Web-App Ollama nicht (`/health/ready`), hört Ollama nur auf `127.0.0.1`: Umgebungsvariable `OLLAMA_HOST=0.0.0.0` setzen, Ollama neu starten und Port 11434 in der Firewall für fremde Netze sperren.
 Andere Modelle: `.env.example` nach `.env` kopieren und `CHAT_MODEL` / `EMBEDDING_MODEL` anpassen (nach einem Wechsel des Embedding-Modells alle Dokumente neu einlesen).
 
 Status der Abhängigkeiten: <http://localhost:8080/health/ready>
