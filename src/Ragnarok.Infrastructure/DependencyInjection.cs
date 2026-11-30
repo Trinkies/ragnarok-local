@@ -87,7 +87,7 @@ public static class DependencyInjection
     private static IEnumerable<IOcrEngine> CreateOcrChain(IServiceProvider sp)
     {
         var options = sp.GetRequiredService<IOptions<OcrOptions>>();
-        var names = options.Value.Engines.Count > 0 ? options.Value.Engines : OcrOptions.DefaultEngines;
+        IEnumerable<string> names = options.Value.Engines.Count > 0 ? options.Value.Engines : OcrOptions.DefaultEngines;
         var engines = new List<IOcrEngine>();
         foreach (var name in names)
         {
