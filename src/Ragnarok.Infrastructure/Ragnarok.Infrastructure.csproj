@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Ragnarok.Application\Ragnarok.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- HttpClientFactory, hosted services, health checks, options binding. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ragnarok.UnitTests" />
+  </ItemGroup>
+</Project>

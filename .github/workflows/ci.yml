@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dotnet:
+    name: Build & test (.NET)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore ragnarok-local.slnx
+
+      - name: Build (warnings are errors)
+        run: dotnet build ragnarok-local.slnx -c Release --no-restore
+
+      - name: Check formatting
+        run: dotnet format ragnarok-local.slnx --verify-no-changes --no-restore --severity warn
+
+      - name: Test
+        run: >
+          dotnet test ragnarok-local.slnx -c Release --no-build
+          --logger "trx;LogFilePrefix=results"
+          --collect "XPlat Code Coverage"
+          --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: TestResults
+
+  python:
+    name: Test PaddleOCR sidecar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Unit tests (no model download)
+        working-directory: services/paddleocr
+        run: |
+          pip install fastapi==0.165.0 python-multipart==0.0.34 pytest
+          python -m pytest -q
+
+  guardrails:
+    name: Claude Code hooks & secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Hook tests
+        run: bash tests/hooks/test-hooks.sh
+      - name: Validate .claude/settings.json
+        run: python3 -m json.tool .claude/settings.json > /dev/null
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  docker:
+    name: Docker images & compose
+    runs-on: ubuntu-latest
+    needs: dotnet
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate compose file
+        run: docker compose config --quiet
+      - name: Check pinned images exist
+        run: |
+          for image in $(docker compose config --images | grep -v ragnarok-local); do
+            docker manifest inspect "$image" > /dev/null && echo "ok $image"
+          done
+      - name: Build web image
+        run: docker build -t ragnarok-web:ci .
+      - name: Smoke test web image (liveness without dependencies)
+        run: |
+          docker run -d --name web -p 8080:8080 ragnarok-web:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/health/live; then echo; exit 0; fi
+            sleep 2
+          done
+          docker logs web
+          exit 1

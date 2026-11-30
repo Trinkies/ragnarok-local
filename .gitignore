@@ -1,0 +1,33 @@
+# Build output
+bin/
+obj/
+artifacts/
+TestResults/
+*.user
+.vs/
+.idea/
+*.swp
+
+# Local runtime data (uploaded PDFs, SQLite database, rendered pages)
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Secrets and local overrides - never commit
+.env
+.env.*
+!.env.example
+appsettings.*.local.json
+*.pfx
+*.pem
+*.key
+secrets.json
+
+# Claude Code local settings (personal, not shared)
+.claude/settings.local.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/

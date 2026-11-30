@@ -1,0 +1,16 @@
+**/bin
+**/obj
+**/data
+**/TestResults
+.git
+.github
+.claude
+.vs
+.idea
+docs
+samples
+tests
+services
+*.md
+.env
+.env.*

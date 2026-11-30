@@ -1,0 +1,148 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Ragnarok.Application.Abstractions;
+using Ragnarok.Application.Ingestion;
+using Ragnarok.Application.Options;
+using Ragnarok.Domain;
+
+namespace Ragnarok.UnitTests;
+
+public sealed class IngestionServiceTests : IDisposable
+{
+    private const string LongText =
+        "Die Kaffeemaschine muss nach 200 Bezügen entkalkt werden. Dazu den Tank mit Entkalker füllen und das Programm starten.";
+
+    private readonly InMemoryDb _db = new();
+    private readonly FakeEmbeddings _embeddings = new();
+    private readonly FakeVectorStore _vectors = new();
+
+    [Fact]
+    public async Task IngestAsync_TextPdf_StoresChunksWithPageNumbersAndMarksReady()
+    {
+        var id = await AddDocumentAsync();
+        var service = CreateService(new FakePdf(LongText, LongText + " Seite zwei."), []);
+
+        await service.IngestAsync(id, CancellationToken.None);
+
+        var doc = await LoadAsync(id);
+        Assert.Equal(DocumentStatus.Ready, doc.Status);
+        Assert.Equal(2, doc.PageCount);
+        Assert.Equal(0, doc.OcrPageCount);
+        Assert.Equal(2, doc.ChunkCount);
+        Assert.Equal(new[] { 1, 2 }, _vectors.Records.Select(r => r.Payload.PageNumber));
+        Assert.All(_vectors.Records, r => Assert.Equal("handbuch.pdf", r.Payload.FileName));
+        Assert.Equal(3, _vectors.EnsuredSize);
+    }
+
+    [Fact]
+    public async Task IngestAsync_ScannedPage_UsesFirstOcrEngineThatReturnsText()
+    {
+        var id = await AddDocumentAsync();
+        var pdf = new FakePdf(LongText, "   ");
+        var paddle = new FakeOcr("PaddleOCR", () => "");
+        var tesseract = new FakeOcr("Tesseract", () => LongText);
+        var service = CreateService(pdf, [paddle, tesseract]);
+
+        await service.IngestAsync(id, CancellationToken.None);
+
+        var doc = await LoadAsync(id);
+        Assert.Equal(DocumentStatus.Ready, doc.Status);
+        Assert.Equal(1, doc.OcrPageCount);
+        Assert.Equal(new[] { 2 }, pdf.RenderedPages);
+        Assert.Equal(1, paddle.Calls);
+        Assert.Equal(1, tesseract.Calls);
+        Assert.True(_vectors.Records.Single(r => r.Payload.PageNumber == 2).Payload.IsOcr);
+    }
+
+    [Fact]
+    public async Task IngestAsync_OcrEngineThrows_FallsBackToNextEngine()
+    {
+        var id = await AddDocumentAsync();
+        var broken = new FakeOcr("PaddleOCR", () => throw new HttpRequestException("sidecar down"));
+        var tesseract = new FakeOcr("Tesseract", () => LongText);
+        var service = CreateService(new FakePdf(""), [broken, tesseract]);
+
+        await service.IngestAsync(id, CancellationToken.None);
+
+        Assert.Equal(DocumentStatus.Ready, (await LoadAsync(id)).Status);
+        Assert.Equal(1, tesseract.Calls);
+    }
+
+    [Fact]
+    public async Task IngestAsync_NoTextAtAll_MarksFailedWithReason()
+    {
+        var id = await AddDocumentAsync();
+        var service = CreateService(new FakePdf("", " "), []);
+
+        await service.IngestAsync(id, CancellationToken.None);
+
+        var doc = await LoadAsync(id);
+        Assert.Equal(DocumentStatus.Failed, doc.Status);
+        Assert.Contains("OCR", doc.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task IngestAsync_EmbeddingFails_MarksFailed()
+    {
+        var id = await AddDocumentAsync();
+        _embeddings.Fail = true;
+        var service = CreateService(new FakePdf(LongText), []);
+
+        await service.IngestAsync(id, CancellationToken.None);
+
+        var doc = await LoadAsync(id);
+        Assert.Equal(DocumentStatus.Failed, doc.Status);
+        Assert.Equal("ollama down", doc.Error);
+    }
+
+    [Fact]
+    public async Task IngestAsync_RunTwice_ReplacesPreviousVectors()
+    {
+        var id = await AddDocumentAsync();
+        var service = CreateService(new FakePdf(LongText), []);
+
+        await service.IngestAsync(id, CancellationToken.None);
+        await service.IngestAsync(id, CancellationToken.None);
+
+        Assert.Single(_vectors.Records);
+        Assert.Equal(new[] { id, id }, _vectors.DeletedDocuments);
+    }
+
+    [Fact]
+    public async Task IngestAsync_UnknownDocument_DoesNothing()
+    {
+        var service = CreateService(new FakePdf(LongText), []);
+
+        await service.IngestAsync(Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Empty(_vectors.Records);
+    }
+
+    private IngestionService CreateService(FakePdf pdf, IOcrEngine[] ocr) =>
+        new(
+            _db,
+            new FakeFileStore(),
+            pdf,
+            ocr,
+            _embeddings,
+            _vectors,
+            Microsoft.Extensions.Options.Options.Create(new RagOptions { ChunkSize = 500, ChunkOverlap = 50 }),
+            TimeProvider.System,
+            NullLogger<IngestionService>.Instance);
+
+    private async Task<Guid> AddDocumentAsync()
+    {
+        await using var db = _db.Create();
+        var doc = new Document { FileName = "handbuch.pdf", StoragePath = "x.pdf", Sha256 = Guid.NewGuid().ToString("N") };
+        db.Documents.Add(doc);
+        await db.SaveChangesAsync();
+        return doc.Id;
+    }
+
+    private async Task<Document> LoadAsync(Guid id)
+    {
+        await using var db = _db.Create();
+        return await db.Documents.FindAsync(id) ?? throw new InvalidOperationException("missing");
+    }
+
+    public void Dispose() => _db.Dispose();
+}

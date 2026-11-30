@@ -1,0 +1,210 @@
+@page "/"
+@page "/chat"
+@page "/chat/{SessionId:guid}"
+@implements IDisposable
+@inject ChatService ChatService
+@inject ChatSessionService Sessions
+@inject NavigationManager Navigation
+@inject ILogger<ChatPage> Logger
+
+<PageTitle>Chat · ragnarok-local</PageTitle>
+
+<div class="chat-layout">
+  <aside class="sessions">
+    <button class="btn primary block" @onclick="NewSessionAsync" disabled="@_busy">+ Neue Unterhaltung</button>
+    <ul>
+      @foreach (var session in _sessions)
+      {
+        <li class="@(session.Id == SessionId ? "active" : null)">
+          <a href="@($"chat/{session.Id}")" title="@session.Title">@session.Title</a>
+          <button class="icon" title="Unterhaltung löschen" disabled="@_busy"
+                  @onclick="() => DeleteSessionAsync(session.Id)">✕</button>
+        </li>
+      }
+    </ul>
+  </aside>
+
+  <section class="conversation">
+    <h1 class="visually-hidden">Chat</h1>
+    <div class="messages">
+      @if (_messages.Count == 0 && !_busy)
+      {
+        <div class="empty">
+          <p><strong>Stell eine Frage zu deinen Dokumenten.</strong></p>
+          <p>Antworten stützen sich nur auf die PDFs aus dem Bereich <a href="admin/documents">Dokumente</a>
+            und nennen ihre Quellen mit Seitenzahl.</p>
+        </div>
+      }
+
+      @foreach (var message in _messages)
+      {
+        <MessageView Role="message.Role" Content="@message.Content" Sources="message.Sources" />
+      }
+
+      @if (_busy)
+      {
+        <MessageView Role="ChatRole.Assistant" Content="@_streamingAnswer.ToString()" Sources="_streamingSources"
+                     IsStreaming="true" />
+      }
+    </div>
+
+    @if (_error is not null)
+    {
+      <div class="alert error" role="alert">@_error</div>
+    }
+
+    <form class="composer" @onsubmit="SendAsync">
+      <textarea @bind="_question" @bind:event="oninput" @onkeydown="OnKeyDownAsync" rows="3"
+                placeholder="Frage stellen … (Strg+Enter zum Senden)" disabled="@_busy" aria-label="Frage"></textarea>
+      @if (_busy)
+      {
+        <button type="button" class="btn" @onclick="Stop">Stopp</button>
+      }
+      else
+      {
+        <button type="submit" class="btn primary" disabled="@string.IsNullOrWhiteSpace(_question)">Senden</button>
+      }
+    </form>
+  </section>
+</div>
+
+@code {
+  [Parameter] public Guid? SessionId { get; set; }
+
+  private IReadOnlyList<ChatSessionDto> _sessions = [];
+  private List<ChatMessageDto> _messages = [];
+  private readonly System.Text.StringBuilder _streamingAnswer = new();
+  private IReadOnlyList<SourceRef> _streamingSources = [];
+  private string _question = string.Empty;
+  private string? _error;
+  private bool _busy;
+  private CancellationTokenSource? _cts;
+
+  protected override async Task OnParametersSetAsync()
+  {
+    _error = null;
+    _sessions = await Sessions.ListAsync(CancellationToken.None);
+
+    if (SessionId is null)
+    {
+      _messages = [];
+      if (_sessions.Count > 0)
+      {
+        Navigation.NavigateTo($"chat/{_sessions[0].Id}", replace: true);
+      }
+
+      return;
+    }
+
+    if (!await Sessions.ExistsAsync(SessionId.Value, CancellationToken.None))
+    {
+      Navigation.NavigateTo("chat", replace: true);
+      return;
+    }
+
+    _messages = (await Sessions.GetMessagesAsync(SessionId.Value, CancellationToken.None)).ToList();
+  }
+
+  private async Task NewSessionAsync()
+  {
+    var id = await Sessions.CreateAsync(CancellationToken.None);
+    Navigation.NavigateTo($"chat/{id}");
+  }
+
+  private async Task DeleteSessionAsync(Guid id)
+  {
+    await Sessions.DeleteAsync(id, CancellationToken.None);
+    if (id == SessionId)
+    {
+      Navigation.NavigateTo("chat");
+    }
+    else
+    {
+      _sessions = await Sessions.ListAsync(CancellationToken.None);
+    }
+  }
+
+  private async Task OnKeyDownAsync(KeyboardEventArgs e)
+  {
+    if (e.Key == "Enter" && (e.CtrlKey || e.MetaKey))
+    {
+      await SendAsync();
+    }
+  }
+
+  private async Task SendAsync()
+  {
+    var question = _question.Trim();
+    if (_busy || question.Length == 0)
+    {
+      return;
+    }
+
+    _busy = true;
+    _error = null;
+    _question = string.Empty;
+    _streamingAnswer.Clear();
+    _streamingSources = [];
+    _cts = new CancellationTokenSource();
+
+    var sessionId = SessionId ?? await Sessions.CreateAsync(CancellationToken.None);
+    _messages.Add(new ChatMessageDto(Guid.NewGuid(), ChatRole.User, question, [], DateTime.UtcNow));
+
+    var lastRender = System.Diagnostics.Stopwatch.StartNew();
+    try
+    {
+      await foreach (var chatEvent in ChatService.AskAsync(sessionId, question, _cts.Token))
+      {
+        switch (chatEvent)
+        {
+          case SourcesFound found:
+            _streamingSources = found.Sources;
+            StateHasChanged();
+            break;
+          case TokenReceived token:
+            _streamingAnswer.Append(token.Text);
+            // Re-render at most ~20 times per second; per-token renders flood the SignalR circuit.
+            if (lastRender.ElapsedMilliseconds > 50)
+            {
+              StateHasChanged();
+              lastRender.Restart();
+            }
+
+            break;
+        }
+      }
+    }
+    catch (OperationCanceledException)
+    {
+      _error = "Antwort abgebrochen.";
+    }
+    catch (Exception ex)
+    {
+      Logger.LogError(ex, "Chat request failed");
+      _error = "Die Antwort konnte nicht erzeugt werden. Läuft Ollama, und sind die Modelle geladen? (Details im Log)";
+    }
+    finally
+    {
+      _busy = false;
+      _cts.Dispose();
+      _cts = null;
+    }
+
+    if (SessionId != sessionId)
+    {
+      Navigation.NavigateTo($"chat/{sessionId}", replace: true);
+      return;
+    }
+
+    _messages = (await Sessions.GetMessagesAsync(sessionId, CancellationToken.None)).ToList();
+    _sessions = await Sessions.ListAsync(CancellationToken.None);
+  }
+
+  private void Stop() => _cts?.Cancel();
+
+  public void Dispose()
+  {
+    _cts?.Cancel();
+    _cts?.Dispose();
+  }
+}

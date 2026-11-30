@@ -1,0 +1,45 @@
+# Optional: Claude Code reviews pull requests headless against CLAUDE.md.
+# Activate by adding ONE repository secret (Settings → Secrets and variables → Actions):
+#   CLAUDE_CODE_OAUTH_TOKEN  – from `claude setup-token` (uses your Claude Pro/Max subscription), or
+#   ANTHROPIC_API_KEY        – an API key (billed per use).
+# Without a secret the job is skipped, so forks and fresh clones stay green.
+name: Claude review
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  review:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    env:
+      HAS_CLAUDE_SECRET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
+    steps:
+      - name: Skip without credentials
+        if: env.HAS_CLAUDE_SECRET != 'true'
+        run: echo "No Claude secret configured, skipping review."
+
+      - uses: actions/checkout@v7
+        if: env.HAS_CLAUDE_SECRET == 'true'
+        with:
+          fetch-depth: 0
+
+      - uses: anthropics/claude-code-action@v1
+        if: env.HAS_CLAUDE_SECRET == 'true'
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          use_sticky_comment: true
+          claude_args: "--max-turns 8"
+          prompt: |
+            Review this pull request for the repository ${{ github.repository }}.
+            Read CLAUDE.md first; its rules are the review checklist.
+            Focus on: correctness, missing tests, violations of the architecture rules,
+            anything that would send data to a cloud service, and committed secrets or documents.
+            Be concise. Comment only on real problems, each with a concrete fix.

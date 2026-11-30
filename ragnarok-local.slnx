@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Ragnarok.Domain/Ragnarok.Domain.csproj" />
+    <Project Path="src/Ragnarok.Application/Ragnarok.Application.csproj" />
+    <Project Path="src/Ragnarok.Infrastructure/Ragnarok.Infrastructure.csproj" />
+    <Project Path="src/Ragnarok.Web/Ragnarok.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Ragnarok.UnitTests/Ragnarok.UnitTests.csproj" />
+    <Project Path="tests/Ragnarok.IntegrationTests/Ragnarok.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

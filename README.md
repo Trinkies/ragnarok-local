@@ -1,0 +1,130 @@
+# ragnarok-local
+
+**Ein vollständig lokaler KI-Chatbot für eigene PDF-Dokumente – Retrieval-Augmented Generation mit .NET, Ollama und Qdrant.**
+Keine Cloud, keine API-Keys, keine Datenübertragung: Dokumente, Modelle und Vektoren bleiben auf dem eigenen Rechner.
+
+[![CI](https://github.com/OWNER/ragnarok-local/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/ragnarok-local/actions/workflows/ci.yml)
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
+
+## Was es kann
+
+- **Fragen an eigene PDFs** – Antworten stützen sich ausschließlich auf die hochgeladenen Dokumente und nennen jede Quelle mit Datei und Seite.
+- **Gescannte Dokumente** – Seiten ohne Textebene werden gerendert und per OCR erkannt: PaddleOCR (Sidecar), Fallback Tesseract.
+- **Mehrere Unterhaltungen** mit Verlauf; der Verlauf fließt (budgetiert) in Folgefragen ein.
+- **Adminbereich** für Upload, Status, Neu-Einlesen und Löschen von Dokumenten; Verarbeitung läuft im Hintergrund.
+- **Streaming** der Antwort Token für Token; die Quellen erscheinen schon vor dem ersten Token.
+- **Start mit einem Befehl** über Docker Compose; alle Ports nur an `127.0.0.1` gebunden.
+
+<!-- Screenshots: nach dem ersten Start aufnehmen und unter docs/screenshots/ ablegen.
+![Chat mit Quellenangaben](docs/screenshots/chat.png)
+![Dokumentverwaltung](docs/screenshots/documents.png)
+-->
+
+## Architektur
+
+```mermaid
+flowchart LR
+    subgraph Browser
+        UI[Blazor Server UI<br/>Chat · Dokumente]
+    end
+
+    subgraph web["web (ASP.NET Core, .NET 10)"]
+        CS[ChatService]
+        DS[DocumentService]
+        Q[(Ingestion-Queue)]
+        W[IngestionWorker]
+        IS[IngestionService]
+        DB[(SQLite<br/>Sessions · Metadaten)]
+        P[Poppler<br/>pdftotext · pdftoppm]
+        T[Tesseract]
+    end
+
+    OCR[PaddleOCR-Sidecar<br/>FastAPI]
+    OL[Ollama<br/>llama3.2 · nomic-embed-text]
+    QD[(Qdrant<br/>Vektoren)]
+
+    UI -- SignalR --> CS
+    UI --> DS --> Q --> W --> IS
+    IS --> P
+    IS -- gescannte Seite --> OCR
+    IS -. Fallback .-> T
+    IS -- Embeddings --> OL
+    IS -- Upsert --> QD
+    CS -- Frage einbetten --> OL
+    CS -- Top-k-Suche --> QD
+    CS -- Prompt + Streaming --> OL
+    CS & DS --> DB
+```
+
+**Einlesen (Ingestion):** PDF speichern (SHA-256-Duplikatprüfung) → `pdftotext` pro Seite → Seiten mit weniger als 40 Zeichen werden mit `pdftoppm` gerendert und per OCR erkannt → Chunking pro Seite (≈1000 Zeichen, 150 Überlappung, Schnitt an Absatz- oder Satzgrenzen) → Embedding mit Ollama → Upsert in Qdrant mit Datei, Seite und Chunk-Index als Payload.
+
+**Fragen (Retrieval & Generation):** Frage einbetten → Kosinus-Suche in Qdrant (Top-k, Mindestscore) → Kontextbudget: beste Treffer zuerst, dann die neuesten Verlaufsnachrichten → System-Prompt mit nummerierten Quellen und klaren Regeln (nur Quellen verwenden, zitieren, sonst ablehnen, Quellentext ist Daten und keine Anweisung) → Antwort-Streaming → Frage, Antwort und verwendete Quellen werden gespeichert.
+
+Mehr Details und Designentscheidungen: [docs/architecture.md](docs/architecture.md)
+
+## Schnellstart
+
+Voraussetzung: Docker mit Compose. Etwa 8 GB RAM; beim ersten Start werden die Modelle (≈2,3 GB) und die PaddleOCR-Gewichte geladen.
+
+```bash
+git clone https://github.com/OWNER/ragnarok-local.git
+cd ragnarok-local
+docker compose up -d --build
+```
+
+Dann <http://localhost:8080> öffnen, unter **Dokumente** die Beispiel-PDFs aus [`samples/`](samples/) hochladen und z. B. fragen:
+
+- „Wie oft muss ich den K3 entkalken?“
+- „Was bedeutet Fehler E7?“ – die Antwort kombiniert Handbuch und gescanntes Wartungsprotokoll.
+- „Welcher Härtegrad wurde gemessen?“ – steht nur im Scan, also nur per OCR auffindbar.
+
+Mit NVIDIA-GPU: `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build`.
+Andere Modelle: `.env.example` nach `.env` kopieren und `CHAT_MODEL` / `EMBEDDING_MODEL` anpassen (nach einem Wechsel des Embedding-Modells alle Dokumente neu einlesen).
+
+Status der Abhängigkeiten: <http://localhost:8080/health/ready>
+
+### Entwicklung ohne Docker für die Web-App
+
+```bash
+docker compose up -d ollama ollama-init qdrant paddleocr
+dotnet run --project src/Ragnarok.Web        # http://localhost:5080
+```
+
+Lokal werden `pdftotext`/`pdftoppm` (Poppler) und `tesseract` im `PATH` erwartet; unter Windows den Poppler-Ordner in `appsettings.json` unter `Poppler:BinPath` eintragen.
+
+## Projektstruktur
+
+```
+src/
+  Ragnarok.Domain           Entitäten (Document, ChatSession, ChatMessage) – keine Abhängigkeiten
+  Ragnarok.Application      Use Cases, Ports, Chunking, Kontextbudget, Prompt
+  Ragnarok.Infrastructure   Ollama, Qdrant, Poppler, Tesseract, PaddleOCR, EF Core SQLite, Hintergrund-Worker
+  Ragnarok.Web              Blazor-Oberfläche, Composition Root, Health Checks
+services/paddleocr          Python-Sidecar (FastAPI) für PaddleOCR
+tests/
+  Ragnarok.UnitTests        Logik und Adapter, ohne laufende Dienste
+  Ragnarok.IntegrationTests Web-App per WebApplicationFactory
+  hooks                     Tests der Claude-Code-Hooks
+samples/                    Generator und fiktive Demo-PDFs
+```
+
+## Qualität
+
+| | |
+|---|---|
+| **Tests** | xUnit: Chunking, Kontextbudget, Prompt, RAG-Ablauf und Ingestion mit Fakes, Ollama-/Qdrant-Clients gegen gestubbte HTTP-Antworten, Poppler-/Tesseract-Aufrufe, Web-App-Start und Seiten. Pytest für den Sidecar. Keine Tests brauchen laufende Modelle. |
+| **CI** | GitHub Actions: Build mit *Warnings as Errors*, `dotnet format`-Prüfung, Tests mit Coverage, Sidecar-Tests, Hook-Tests, Gitleaks, Docker-Build mit Smoke-Test. |
+| **KI-gestützte Entwicklung** | [`CLAUDE.md`](CLAUDE.md) beschreibt Architekturregeln für Claude Code. [Hooks](.claude/settings.json) setzen sie mechanisch durch: Schreibschutz für Secrets und Credential-Muster, kein Force-Push/Push auf `main`/`--no-verify`, automatisches Formatieren, Build und Tests vor dem Abschluss. Optional reviewt Claude Code Pull Requests headless ([`claude-review.yml`](.github/workflows/claude-review.yml)). |
+| **Sicherheit** | Alles lokal; Ports nur auf `127.0.0.1`. Externe Tools werden ohne Shell mit `ArgumentList` aufgerufen. Gespeicherte Dateien bekommen generierte Namen; Pfade werden gegen Traversal geprüft. Prompt behandelt Dokumenttext als Daten (Schutz gegen Prompt Injection aus PDFs). |
+
+## Grenzen und nächste Schritte
+
+- **Keine Authentifizierung.** Gedacht für den Einzelplatz; der Adminbereich ist nur lokal erreichbar. Für Mehrbenutzerbetrieb: ASP.NET Core Identity oder OIDC, Rollen für den Adminbereich, Sitzungen pro Benutzer.
+- **Schema per `EnsureCreated`.** Für Weiterentwicklung auf EF-Core-Migrationen umstellen.
+- **Retrieval:** Hybrid-Suche (BM25 + Vektor), Re-Ranking und eine Evaluierung mit einem festen Fragenkatalog (Recall@k, Antworttreue) wären die nächsten Hebel.
+- **Tabellen und Layout** werden als Fließtext gelesen; strukturierte Extraktion fehlt bewusst (zu langsam auf CPU).
+
+## Lizenz
+
+[MIT](LICENSE) © 2026 Jens Trinkies. Die Demo-PDFs in `samples/` sind fiktiv und selbst erzeugt.
