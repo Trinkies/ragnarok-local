@@ -11,7 +11,7 @@ services:
       Ollama__BaseUrl: ${OLLAMA_HOST_URL:-http://host.docker.internal:11434}
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    depends_on: !reset
+    depends_on: !override
       qdrant:
         condition: service_started
       paddleocr:
