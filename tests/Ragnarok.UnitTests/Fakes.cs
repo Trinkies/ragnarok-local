@@ -33,9 +33,11 @@ internal sealed class FakeEmbeddings : IEmbeddingModel
 {
     public List<string> Inputs { get; } = [];
 
+    public List<EmbeddingKind> Kinds { get; } = [];
+
     public bool Fail { get; set; }
 
-    public Task<float[]> EmbedAsync(string text, CancellationToken ct)
+    public Task<float[]> EmbedAsync(string text, EmbeddingKind kind, CancellationToken ct)
     {
         if (Fail)
         {
@@ -43,6 +45,7 @@ internal sealed class FakeEmbeddings : IEmbeddingModel
         }
 
         Inputs.Add(text);
+        Kinds.Add(kind);
         return Task.FromResult(new[] { 0.1f, 0.2f, 0.3f });
     }
 }
@@ -56,6 +59,18 @@ internal sealed class FakeVectorStore : IVectorStore
     public IReadOnlyList<SearchHit> Hits { get; set; } = [];
 
     public int? EnsuredSize { get; private set; }
+
+    public bool CollectionExists { get; set; } = true;
+
+    public int StaleCollectionDeletes { get; private set; }
+
+    public Task<bool> CollectionExistsAsync(CancellationToken ct) => Task.FromResult(CollectionExists);
+
+    public Task DeleteStaleCollectionsAsync(CancellationToken ct)
+    {
+        StaleCollectionDeletes++;
+        return Task.CompletedTask;
+    }
 
     public Task EnsureCollectionAsync(int vectorSize, CancellationToken ct)
     {

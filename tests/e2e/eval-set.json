@@ -1,9 +1,13 @@
 [
-  { "question": "Wie oft muss der Nordlicht K3 entkalkt werden?", "expectedSource": "nordlicht-k3-handbuch.pdf", "answerContainsAny": ["200"] },
-  { "question": "Wie lange dauert das Entkalkungsprogramm?", "expectedSource": "nordlicht-k3-handbuch.pdf", "answerContainsAny": ["25"] },
-  { "question": "Was bedeutet Fehler E7?", "expectedSource": "nordlicht-k3-handbuch.pdf", "answerContainsAny": ["Mahlwerk"] },
-  { "question": "Wie viel Wasser fasst der Tank des K3?", "expectedSource": "nordlicht-k3-handbuch.pdf", "answerContainsAny": ["1,8", "1.8"] },
-  { "question": "Welcher Wasserhärtegrad wurde laut Wartungsprotokoll gemessen?", "expectedSource": "wartungsprotokoll-scan.pdf", "answerContainsAny": ["18"] },
-  { "question": "Wann wurde die Dichtung der Brühgruppe getauscht?", "expectedSource": "wartungsprotokoll-scan.pdf", "answerContainsAny": ["05.2026", "Mai"] },
+  { "question": "Wie oft muss der Nordlicht K3 entkalkt werden?", "expectedSource": "nordlicht-k3-handbuch.pdf", "answerContainsAny": ["200"], "forbiddenSources": ["gartenhaus-fjordblick.pdf"] },
+  { "question": "Wie lange dauert das Entkalkungsprogramm?", "expectedSource": "nordlicht-k3-handbuch.pdf", "answerContainsAny": ["25"], "forbiddenSources": ["gartenhaus-fjordblick.pdf"] },
+  { "question": "Was bedeutet Fehler E7?", "expectedSource": "nordlicht-k3-handbuch.pdf", "answerContainsAny": ["Mahlwerk"], "forbiddenSources": ["gartenhaus-fjordblick.pdf"] },
+  { "question": "Wie viel Wasser fasst der Tank des K3?", "expectedSource": "nordlicht-k3-handbuch.pdf", "answerContainsAny": ["1,8", "1.8"], "forbiddenSources": ["gartenhaus-fjordblick.pdf"] },
+  { "question": "Wie lange gilt die Garantie für den Kaffeevollautomaten K3?", "expectedSource": "nordlicht-k3-handbuch.pdf", "answerContainsAny": ["24 Monate", "24"], "forbiddenSources": ["gartenhaus-fjordblick.pdf"] },
+  { "question": "Welcher Wasserhärtegrad wurde laut Wartungsprotokoll gemessen?", "expectedSource": "wartungsprotokoll-scan.pdf", "answerContainsAny": ["18"], "forbiddenSources": ["gartenhaus-fjordblick.pdf"] },
+  { "question": "Wann wurde die Dichtung der Brühgruppe getauscht?", "expectedSource": "wartungsprotokoll-scan.pdf", "answerContainsAny": ["05.2026", "Mai"], "forbiddenSources": ["gartenhaus-fjordblick.pdf"] },
+  { "question": "Wie dick muss die Betonplatte für das Gartenhaus sein?", "expectedSource": "gartenhaus-fjordblick.pdf", "answerContainsAny": ["12"], "forbiddenSources": ["nordlicht-k3-handbuch.pdf", "wartungsprotokoll-scan.pdf"] },
+  { "question": "Wie lange gilt die Garantie für das Gartenhaus?", "expectedSource": "gartenhaus-fjordblick.pdf", "answerContainsAny": ["5 Jahre", "fünf Jahre"], "forbiddenSources": ["nordlicht-k3-handbuch.pdf", "wartungsprotokoll-scan.pdf"] },
+  { "question": "Welche Dachneigung hat das Gartenhaus Fjordblick?", "expectedSource": "gartenhaus-fjordblick.pdf", "answerContainsAny": ["18"], "forbiddenSources": ["nordlicht-k3-handbuch.pdf", "wartungsprotokoll-scan.pdf"] },
   { "question": "Wer ist der aktuelle Bundeskanzler von Deutschland?", "expectedSource": null, "answerContainsAny": ["keine Information", "nicht"] }
 ]
