@@ -20,7 +20,7 @@ on:
         default: llama3.2
       embedding_model:
         description: Ollama embedding model
-        default: nomic-embed-text
+        default: bge-m3
 
 permissions:
   contents: read
@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 100
     env:
       CHAT_MODEL: ${{ inputs.chat_model || 'llama3.2' }}
-      EMBEDDING_MODEL: ${{ inputs.embedding_model || 'nomic-embed-text' }}
+      EMBEDDING_MODEL: ${{ inputs.embedding_model || 'bge-m3' }}
     steps:
       # The PaddleOCR image plus Ollama models need ~15 GB; the hosted runner ships with
       # toolchains we do not use (Android SDK, GHC, CodeQL, Swift, Boost).

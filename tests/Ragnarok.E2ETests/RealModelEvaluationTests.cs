@@ -133,7 +133,7 @@ public sealed class RealModelEvaluationTests(BrowserFixture fixture, ITestOutput
         var sb = new StringBuilder();
         sb.AppendLine("## RAG-Evaluation mit echten Modellen");
         sb.AppendLine();
-        sb.AppendLine(CultureInfo.InvariantCulture, $"- Chat-Modell: `{Environment.GetEnvironmentVariable("CHAT_MODEL") ?? "llama3.2"}`, Embedding-Modell: `{Environment.GetEnvironmentVariable("EMBEDDING_MODEL") ?? "nomic-embed-text"}`");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"- Chat-Modell: `{Environment.GetEnvironmentVariable("CHAT_MODEL") ?? "llama3.2"}`, Embedding-Modell: `{Environment.GetEnvironmentVariable("EMBEDDING_MODEL") ?? "bge-m3"}`");
         sb.AppendLine(CultureInfo.InvariantCulture, $"- Richtige Quelle zitiert (bei Ablehnung: keine): **{results.Count(r => r.RetrievalHit)}/{results.Count}**");
         sb.AppendLine(CultureInfo.InvariantCulture, $"- Antwortgenauigkeit: **{results.Count(r => r.AnswerCorrect)}/{results.Count}**");
         var pure = results.Where(r => r.TopicPure is not null).ToList();

@@ -53,7 +53,7 @@ public class OllamaClientTests
         var vector = await CreateClient(handler).EmbedAsync("Text", EmbeddingKind.Document, CancellationToken.None);
 
         Assert.Equal(new[] { 0.5f, -0.25f, 1.0f }, vector);
-        Assert.Contains("\"model\":\"nomic-embed-text\"", handler.Requests[0].Body, StringComparison.Ordinal);
+        Assert.Contains("\"model\":\"bge-m3\"", handler.Requests[0].Body, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -78,12 +78,13 @@ public class OllamaClientTests
     [Fact]
     public void EmbeddingFingerprint_ChangesWithModelOrDocumentPrefix_NotWithQueryPrefix()
     {
-        var baseline = new OllamaOptions().EmbeddingFingerprint();
+        const string Nomic = "nomic-embed-text";
+        var baseline = new OllamaOptions { EmbeddingModel = Nomic }.EmbeddingFingerprint();
 
-        Assert.Equal(baseline, new OllamaOptions().EmbeddingFingerprint());
-        Assert.Equal(baseline, new OllamaOptions { QueryPrefix = "x: " }.EmbeddingFingerprint());
+        Assert.Equal(baseline, new OllamaOptions { EmbeddingModel = Nomic }.EmbeddingFingerprint());
+        Assert.Equal(baseline, new OllamaOptions { EmbeddingModel = Nomic, QueryPrefix = "x: " }.EmbeddingFingerprint());
         Assert.NotEqual(baseline, new OllamaOptions { EmbeddingModel = "bge-m3" }.EmbeddingFingerprint());
-        Assert.NotEqual(baseline, new OllamaOptions { DocumentPrefix = "" }.EmbeddingFingerprint());
+        Assert.NotEqual(baseline, new OllamaOptions { EmbeddingModel = Nomic, DocumentPrefix = "" }.EmbeddingFingerprint());
     }
 
     [Fact]
