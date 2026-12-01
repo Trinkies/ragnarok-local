@@ -17,8 +17,12 @@ RUN dotnet publish src/Ragnarok.Web/Ragnarok.Web.csproj -c Release -o /app --no-
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 
 # Poppler (pdftotext, pdftoppm) and Tesseract with German and English language data.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng curl \
+# HTTPS and retries: plain-HTTP access to archive.ubuntu.com from CI runners is regularly
+# throttled or times out (port 80), which broke builds that had not changed.
+RUN sed -i 's|http://archive.ubuntu.com|https://archive.ubuntu.com|g; s|http://security.ubuntu.com|https://security.ubuntu.com|g' \
+        /etc/apt/sources.list.d/ubuntu.sources \
+    && apt-get -o Acquire::Retries=5 -o Acquire::https::Timeout=30 update \
+    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
