@@ -5,6 +5,7 @@
 
 - nordlicht-k3-handbuch.pdf     text PDF  -> exercised by Poppler (pdftotext)
 - wartungsprotokoll-scan.pdf    image-only PDF, slightly rotated and noisy -> exercised by OCR
+- gartenhaus-fjordblick.pdf     text PDF on an unrelated topic -> tests that answers stay on topic
 """
 
 from __future__ import annotations
@@ -154,7 +155,55 @@ def build_scan(path: Path) -> None:
     c.save()
 
 
+GARDEN = [
+    ("Gartenhaus Fjordblick 2 – Aufbauanleitung", None),
+    ("1. Lieferumfang und Werkzeug", [
+        "Das Gartenhaus Fjordblick 2 ist ein fiktives Blockbohlenhaus aus nordischer Fichte mit einer "
+        "Grundfläche von 2,4 × 2,4 Metern. Die Wandbohlen sind 28 mm stark.",
+        "Sie benötigen einen Akkuschrauber, eine Wasserwaage, einen Gummihammer und eine Leiter. "
+        "Für den Aufbau sind zwei Personen und etwa acht Stunden einzuplanen.",
+    ]),
+    ("2. Fundament", [
+        "Das Gartenhaus braucht ein ebenes, tragfähiges Fundament. Empfohlen wird eine Betonplatte mit "
+        "12 cm Stärke, die an jeder Seite 5 cm über die Grundfläche hinausragt.",
+        "Alternativ ist ein Punktfundament aus neun Betonsteinen möglich. Die Steine müssen exakt in der "
+        "Waage liegen, sonst klemmen später Tür und Fenster.",
+    ]),
+    ("3. Wände und Dach", [
+        "Legen Sie die Grundbalken auf eine Feuchtigkeitssperre und setzen Sie die Wandbohlen Lage für Lage "
+        "mit der Nut nach unten ein. Nach jeder vierten Lage die Diagonalen prüfen.",
+        "Die Dachneigung beträgt 18 Grad. Die Dachpappe wird von unten nach oben mit 10 cm Überlappung "
+        "verlegt und alle 5 cm mit Pappnägeln befestigt.",
+    ]),
+    ("4. Pflege und Garantie", [
+        "Streichen Sie das Holz direkt nach dem Aufbau mit einer Holzschutzlasur und erneuern Sie den "
+        "Anstrich alle drei Jahre. Unbehandeltes Holz vergraut und kann reißen.",
+        "Die Garantie auf das Holz beträgt 5 Jahre ab Kaufdatum. Schäden durch fehlenden Holzschutz oder "
+        "ein unebenes Fundament sind ausgeschlossen.",
+    ]),
+]
+
+
+def build_garden(path: Path) -> None:
+    styles = getSampleStyleSheet()
+    story = []
+    for title, body in GARDEN:
+        if body is None:
+            story += [Paragraph(title, styles["Title"]), Spacer(1, 0.5 * cm),
+                      Paragraph("Fiktives Demodokument für ragnarok-local. Alle Angaben sind erfunden.", styles["Italic"]),
+                      Spacer(1, 1 * cm)]
+            continue
+        story.append(Paragraph(title, styles["Heading1"]))
+        story += [Paragraph(p, styles["BodyText"]) for p in body]
+        story.append(Spacer(1, 0.6 * cm))
+        if title.startswith("2."):
+            story.append(PageBreak())
+    SimpleDocTemplate(str(path), pagesize=A4, title="Gartenhaus Fjordblick 2 – Aufbauanleitung",
+                      author="ragnarok-local demo").build(story)
+
+
 if __name__ == "__main__":
     build_manual(HERE / "nordlicht-k3-handbuch.pdf")
     build_scan(HERE / "wartungsprotokoll-scan.pdf")
+    build_garden(HERE / "gartenhaus-fjordblick.pdf")
     print("samples written")
