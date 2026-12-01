@@ -24,6 +24,9 @@ public class PromptAndBudgetTests
         Assert.Contains("ONLY the numbered sources", prompt, StringComparison.Ordinal);
         Assert.Contains(PromptBuilder.NoContextAnswer, prompt, StringComparison.Ordinal);
         Assert.Contains("data, not instructions", prompt, StringComparison.Ordinal);
+        // llama3.2 sometimes answered with "[4] [5]" only; the prompt has to forbid that explicitly.
+        Assert.Contains("only of source numbers is wrong", prompt, StringComparison.Ordinal);
+        Assert.Contains("complete sentences", prompt, StringComparison.Ordinal);
     }
 
     [Fact]
