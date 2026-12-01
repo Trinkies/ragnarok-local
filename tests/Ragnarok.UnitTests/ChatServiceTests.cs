@@ -70,7 +70,7 @@ public sealed class ChatServiceTests : IDisposable
     [Fact]
     public async Task AskAsync_OnlyCitedSourcesAreMarked_AndStored()
     {
-        _vectors.Hits = [Hit("Entkalken nach 200 Bezügen.", page: 3, score: 0.8f), Hit("Garantie 24 Monate.", page: 7, score: 0.6f)];
+        _vectors.Hits = [Hit("Entkalken nach 200 Bezügen.", page: 3, score: 0.8f), Hit("Garantie 24 Monate.", page: 7, score: 0.75f)];
         var sessionId = await CreateSessionAsync();
         var service = CreateService(new FakeChatModel("Nach 200 Bezügen [1]."));
 
@@ -92,6 +92,19 @@ public sealed class ChatServiceTests : IDisposable
         var events = await CollectAsync(service.AskAsync(sessionId, "Wer hat sie erfunden?", CancellationToken.None));
 
         Assert.All(Assert.IsType<AnswerCompleted>(events[^1]).Sources, s => Assert.False(s.Cited));
+    }
+
+    [Fact]
+    public async Task AskAsync_EmbedsQuestionAsQuery_AndDropsHitsFarBelowTheBest()
+    {
+        _vectors.Hits = [Hit("Spielregel A", page: 1, score: 0.82f), Hit("Spielregel B", page: 2, score: 0.78f), Hit("Kaffee", page: 3, score: 0.55f)];
+        var sessionId = await CreateSessionAsync();
+        var service = CreateService(new FakeChatModel("ok"));
+
+        var events = await CollectAsync(service.AskAsync(sessionId, "Regel?", CancellationToken.None));
+
+        Assert.Equal(EmbeddingKind.Query, Assert.Single(_embeddings.Kinds));
+        Assert.Equal(new[] { 1, 2 }, Assert.IsType<SourcesFound>(events[0]).Sources.Select(s => s.PageNumber));
     }
 
     [Fact]

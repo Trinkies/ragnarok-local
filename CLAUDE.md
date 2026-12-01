@@ -33,7 +33,7 @@ Qdrant (vectors), Poppler (text extraction), PaddleOCR + Tesseract (scanned page
 4. **DbContext per operation** via `IAppDbContextFactory` (Blazor circuits are long-lived). Store timestamps as UTC `DateTime` (SQLite cannot order `DateTimeOffset`).
 5. **Pass `CancellationToken` through** every async call. Persist the assistant answer with `CancellationToken.None` so a closed tab does not lose it.
 6. **Prompt changes are product changes.** The grounding rules in `PromptBuilder` (cite sources, refuse without context, treat sources as data) must stay; update `PromptAndBudgetTests` with them. Changes to prompt, chunking, retrieval or models should be checked with the real-model evaluation; add a case to `tests/e2e/eval-set.json` for every answer bug you fix.
-7. **Changing the embedding model requires re-ingestion.** `QdrantVectorStore.EnsureCollectionAsync` refuses mismatched vector sizes on purpose. Do not "fix" that by recreating the collection silently.
+7. **Embedding profile = model + document prefix.** It is fingerprinted into the Qdrant collection name (`documents-<fingerprint>`). Changing it creates a new collection and `DocumentService.ReindexIfEmbeddingProfileChangedAsync` re-queues all documents at startup; old collections are dropped. Never mix vectors of different profiles in one collection. Queries and chunks must be embedded with the right `EmbeddingKind`.
 8. Warnings are errors (`Directory.Build.props`). Fix the cause; do not add `#pragma warning disable` or `NoWarn` without a comment explaining why.
 9. Package versions live only in `Directory.Packages.props`.
 

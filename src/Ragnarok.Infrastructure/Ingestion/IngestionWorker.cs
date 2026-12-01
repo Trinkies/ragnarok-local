@@ -31,6 +31,7 @@ public sealed class IngestionWorker(
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await ReindexIfEmbeddingProfileChangedAsync(stoppingToken);
         await RequeueUnfinishedAsync(stoppingToken);
 
         await foreach (var documentId in queue.Reader.ReadAllAsync(stoppingToken))
@@ -50,6 +51,20 @@ public sealed class IngestionWorker(
                 // Keep the worker alive whatever happens to a single document.
                 logger.LogError(ex, "Unexpected error while ingesting {DocumentId}", documentId);
             }
+        }
+    }
+
+    private async Task ReindexIfEmbeddingProfileChangedAsync(CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<DocumentService>().ReindexIfEmbeddingProfileChangedAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Qdrant may not be up yet; documents stay searchable in the old state until the next start.
+            logger.LogWarning(ex, "Could not check the embedding profile");
         }
     }
 
