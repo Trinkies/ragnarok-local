@@ -32,6 +32,20 @@
       </ol>
     </details>
   }
+
+  @if (!IsStreaming && Sources.Count > 0)
+  {
+    @* Transparency: everything retrieval put into the prompt, cited or not. *@
+    <details class="searched">
+      <summary>@Sources.Count Abschnitt(e) durchsucht</summary>
+      <ul>
+        @foreach (var source in Sources)
+        {
+          <li class="searched-item">@source.FileName, S. @source.PageNumber (@(source.Score.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)))</li>
+        }
+      </ul>
+    </details>
+  }
 </article>
 
 @code {

@@ -7,6 +7,7 @@ internal static partial class UiHelpers
 {
     public const string Manual = "nordlicht-k3-handbuch.pdf";
     public const string Scan = "wartungsprotokoll-scan.pdf";
+    public const string Garden = "gartenhaus-fjordblick.pdf";
 
     /// <summary>OCR and embedding on CPU with real models take longer; E2E_INGEST_TIMEOUT_MINUTES raises the limit.</summary>
     private static readonly TimeSpan IngestTimeout = TimeSpan.FromMinutes(
@@ -50,13 +51,15 @@ internal static partial class UiHelpers
         page.Locator("table.documents tbody tr").Filter(new() { HasText = fileName });
 
     /// <summary>Uploads the samples unless they are already there, then waits until both are ready.</summary>
-    internal static async Task EnsureSamplesIngestedAsync(IPage page)
+    internal static Task EnsureSamplesIngestedAsync(IPage page) => EnsureSamplesIngestedAsync(page, Manual, Scan);
+
+    internal static async Task EnsureSamplesIngestedAsync(IPage page, params string[] files)
     {
         await GotoAsync(page, "/admin/documents");
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Dokumente" })).ToBeVisibleAsync();
 
         var missing = new List<string>();
-        foreach (var file in new[] { Manual, Scan })
+        foreach (var file in files)
         {
             if (await DocumentRow(page, file).CountAsync() == 0)
             {
@@ -69,7 +72,7 @@ internal static partial class UiHelpers
             await page.Locator("input[type=file]").SetInputFilesAsync(missing);
         }
 
-        foreach (var file in new[] { Manual, Scan })
+        foreach (var file in files)
         {
             var status = DocumentRow(page, file).Locator(".status");
             await Expect(status).ToHaveTextAsync(FinalStatus(), new() { Timeout = (float)IngestTimeout.TotalMilliseconds });
