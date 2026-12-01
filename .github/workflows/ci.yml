@@ -99,10 +99,20 @@ jobs:
             docker manifest inspect "$image" > /dev/null && echo "ok $image"
           done
       - name: Build web image
-        run: docker build -t ragnarok-web:ci .
+        # Retries: package mirrors (Ubuntu/PyPI) fail now and then; that must not turn CI red.
+        run: |
+          for attempt in 1 2 3; do
+            docker build -t ragnarok-web:ci . && exit 0
+            echo "Build attempt $attempt failed, retrying in 60 s"; sleep 60
+          done
+          exit 1
       - name: PaddleOCR image - model cache volume is writable by the service user
         run: |
-          docker build -t ragnarok-paddleocr:ci services/paddleocr
+          for attempt in 1 2 3; do
+            docker build -t ragnarok-paddleocr:ci services/paddleocr && break
+            [ "$attempt" = 3 ] && exit 1
+            echo "Build attempt $attempt failed, retrying in 60 s"; sleep 60
+          done
           docker volume create paddle-ci
           docker run --rm -v paddle-ci:/home/ocr/.paddlex ragnarok-paddleocr:ci \
             sh -c 'mkdir -p /home/ocr/.paddlex/temp && touch /home/ocr/.paddlex/temp/ok && id -un'
@@ -137,7 +147,13 @@ jobs:
           global-json-file: global.json
 
       - name: Start stack (fake Ollama, Qdrant, web with Tesseract)
-        run: docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml up -d --build --wait web qdrant fake-ollama
+        run: |
+          for attempt in 1 2 3; do
+            docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml build web && break
+            [ "$attempt" = 3 ] && exit 1
+            echo "Build attempt $attempt failed, retrying in 60 s"; sleep 60
+          done
+          docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml up -d --wait web qdrant fake-ollama
 
       - name: Build E2E tests and install Chromium
         run: |

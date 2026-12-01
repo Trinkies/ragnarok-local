@@ -55,7 +55,14 @@ jobs:
           global-json-file: global.json
 
       - name: Start full stack (pulls models on first start)
-        run: docker compose up -d --build
+        # Retries: package mirrors fail now and then; a mirror outage must not look like a quality regression.
+        run: |
+          for attempt in 1 2 3; do
+            docker compose build && break
+            [ "$attempt" = 3 ] && exit 1
+            echo "Build attempt $attempt failed, retrying in 120 s"; sleep 120
+          done
+          docker compose up -d
 
       - name: Build E2E tests and install Chromium
         run: |
