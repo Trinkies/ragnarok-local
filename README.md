@@ -112,7 +112,27 @@ $env:E2E_BASE_URL = "http://localhost:8080"; dotnet test tests/Ragnarok.E2ETests
 
 Der E2E-Stack nutzt dieselben Volumes wie der normale Start; vorher `docker compose down` ausführen oder mit `-p ragnarok-e2e` einen eigenen Projektnamen wählen.
 
-Lokal werden `pdftotext`/`pdftoppm` (Poppler) und `tesseract` im `PATH` erwartet; unter Windows den Poppler-Ordner in `appsettings.json` unter `Poppler:BinPath` eintragen.
+Nur für diesen Weg (Web-App per `dotnet run`, z. B. zum Debuggen) braucht der Rechner selbst Poppler und Tesseract; im Docker-Image ist beides schon enthalten.
+
+**Windows (PowerShell):**
+
+```powershell
+winget install -e --id oschwartz10612.Poppler
+winget install -e --id UB-Mannheim.TesseractOCR
+
+# Pfade für diese Sitzung setzen (keine Änderung an appsettings.json nötig):
+$poppler = (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Recurse -Filter pdftotext.exe | Select-Object -First 1).DirectoryName
+$env:Poppler__BinPath = $poppler
+$env:Ocr__TesseractPath = "C:\Program Files\Tesseract-OCR\tesseract.exe"
+$env:Ocr__TesseractLanguages = "eng"   # "deu+eng", wenn die deutschen Sprachdaten installiert sind
+
+docker compose up -d qdrant paddleocr   # Ollama läuft nativ unter Windows
+dotnet run --project src/Ragnarok.Web   # http://localhost:5080
+```
+
+Prüfen: `& "$poppler\pdftotext.exe" -v` und `& $env:Ocr__TesseractPath --list-langs`. Deutsche Sprachdaten für Tesseract: `deu.traineddata` von [tessdata](https://github.com/tesseract-ocr/tessdata) nach `C:\Program Files\Tesseract-OCR\tessdata` kopieren. Die Umgebungsvariablen überschreiben `appsettings.json` (`Poppler:BinPath`, `Ocr:TesseractPath`, `Ocr:TesseractLanguages`).
+
+**Linux / macOS:** `sudo apt install poppler-utils tesseract-ocr tesseract-ocr-deu` bzw. `brew install poppler tesseract tesseract-lang`.
 
 ## Projektstruktur
 
