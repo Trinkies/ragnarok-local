@@ -87,8 +87,9 @@ public sealed class ChatService(
     {
         try
         {
-            var vector = await embeddings.EmbedAsync(question, ct);
-            return await vectorStore.SearchAsync(vector, _options.TopK, _options.MinScore, ct);
+            var vector = await embeddings.EmbedAsync(question, EmbeddingKind.Query, ct);
+            var hits = await vectorStore.SearchAsync(vector, _options.TopK, _options.MinScore, ct);
+            return RelevanceFilter.Apply(hits, _options.MaxScoreGap);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

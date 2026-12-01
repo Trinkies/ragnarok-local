@@ -31,6 +31,7 @@ public sealed class IngestionServiceTests : IDisposable
         Assert.Equal(new[] { 1, 2 }, _vectors.Records.Select(r => r.Payload.PageNumber));
         Assert.All(_vectors.Records, r => Assert.Equal("handbuch.pdf", r.Payload.FileName));
         Assert.Equal(3, _vectors.EnsuredSize);
+        Assert.All(_embeddings.Kinds, k => Assert.Equal(EmbeddingKind.Document, k));
     }
 
     [Fact]

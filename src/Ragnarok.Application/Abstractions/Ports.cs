@@ -9,10 +9,20 @@ public interface IChatModel
     IAsyncEnumerable<string> StreamAsync(IReadOnlyList<PromptMessage> messages, CancellationToken ct);
 }
 
+/// <summary>
+/// Whether a text is a search query or a stored document chunk. Asymmetric embedding models
+/// (e.g. nomic-embed-text) need different task prefixes for the two, otherwise topics blur together.
+/// </summary>
+public enum EmbeddingKind
+{
+    Query,
+    Document,
+}
+
 /// <summary>Turns text into a dense vector for semantic search.</summary>
 public interface IEmbeddingModel
 {
-    Task<float[]> EmbedAsync(string text, CancellationToken ct);
+    Task<float[]> EmbedAsync(string text, EmbeddingKind kind, CancellationToken ct);
 }
 
 /// <summary>Stores chunk vectors and finds the most similar ones for a query vector.</summary>
@@ -25,6 +35,15 @@ public interface IVectorStore
     Task<IReadOnlyList<SearchHit>> SearchAsync(float[] queryVector, int topK, float minScore, CancellationToken ct);
 
     Task DeleteByDocumentAsync(Guid documentId, CancellationToken ct);
+
+    /// <summary>
+    /// False when the collection for the current embedding profile does not exist yet, e.g. after the
+    /// embedding model or its prefixes changed. Then every document has to be embedded again.
+    /// </summary>
+    Task<bool> CollectionExistsAsync(CancellationToken ct);
+
+    /// <summary>Removes collections of earlier embedding profiles; their vectors cannot be compared with new ones.</summary>
+    Task DeleteStaleCollectionsAsync(CancellationToken ct);
 }
 
 /// <summary>Reads text and renders page images from PDF files.</summary>
