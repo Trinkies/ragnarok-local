@@ -15,7 +15,11 @@ public sealed class OllamaOptions
 
     public string ChatModel { get; set; } = "llama3.2";
 
-    public string EmbeddingModel { get; set; } = "nomic-embed-text";
+    /// <summary>
+    /// bge-m3 is multilingual. In the evaluation it kept topics apart far better than nomic-embed-text
+    /// on German documents (topic purity 9/10 vs 6/10) and cut the answer time ten-fold.
+    /// </summary>
+    public string EmbeddingModel { get; set; } = "bge-m3";
 
     /// <summary>Context window requested from Ollama. Its default (2048) is too small for RAG prompts.</summary>
     public int NumCtx { get; set; } = 8192;

@@ -13,7 +13,7 @@ services:
     environment:
       Ollama__BaseUrl: http://ollama:11434
       Ollama__ChatModel: ${CHAT_MODEL:-llama3.2}
-      Ollama__EmbeddingModel: ${EMBEDDING_MODEL:-nomic-embed-text}
+      Ollama__EmbeddingModel: ${EMBEDDING_MODEL:-bge-m3}
       Qdrant__BaseUrl: http://qdrant:6333
       Ocr__PaddleOcrUrl: http://paddleocr:8866
     volumes:
@@ -50,7 +50,7 @@ services:
       OLLAMA_HOST: http://ollama:11434
     entrypoint: ["/bin/sh", "-c"]
     command:
-      - ollama pull ${CHAT_MODEL:-llama3.2} && ollama pull ${EMBEDDING_MODEL:-nomic-embed-text}
+      - ollama pull ${CHAT_MODEL:-llama3.2} && ollama pull ${EMBEDDING_MODEL:-bge-m3}
     restart: "no"
 
   qdrant:

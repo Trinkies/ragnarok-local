@@ -41,7 +41,7 @@ flowchart LR
     end
 
     OCR[PaddleOCR-Sidecar<br/>FastAPI]
-    OL[Ollama<br/>llama3.2 · nomic-embed-text]
+    OL[Ollama<br/>llama3.2 · bge-m3]
     QD[(Qdrant<br/>Vektoren)]
 
     UI -- SignalR --> CS
@@ -59,13 +59,13 @@ flowchart LR
 
 **Einlesen (Ingestion):** PDF speichern (SHA-256-Duplikatprüfung) → `pdftotext` pro Seite → Seiten mit weniger als 40 Zeichen werden mit `pdftoppm` gerendert und per OCR erkannt → Chunking pro Seite (≈1000 Zeichen, 150 Überlappung, Schnitt an Absatz- oder Satzgrenzen) → Embedding mit Ollama → Upsert in Qdrant mit Datei, Seite und Chunk-Index als Payload.
 
-**Fragen (Retrieval & Generation):** Frage einbetten (bei nomic-embed-text mit den Task-Präfixen `search_query:` bzw. `search_document:`) → Kosinus-Suche in Qdrant (Top-k, Mindestscore) → relative Schwelle: nur Treffer nahe am besten Treffer (`Rag:MaxScoreGap`), damit Dokumente zu anderen Themen nicht mitkommen → Kontextbudget: beste Treffer zuerst, dann die neuesten Verlaufsnachrichten → System-Prompt mit nummerierten Quellen und klaren Regeln (nur Quellen verwenden, zitieren, sonst ablehnen, Quellentext ist Daten und keine Anweisung) → Antwort-Streaming → Quellenzuordnung: zitierte `[n]`, sonst Abschnitte, die die Schlüsselbegriffe und Zahlen der Antwort enthalten → Frage, Antwort und Quellen werden gespeichert.
+**Fragen (Retrieval & Generation):** Frage einbetten (Standard: mehrsprachiges `bge-m3`; bei `nomic-embed-text` automatisch mit den Task-Präfixen `search_query:` bzw. `search_document:`) → Kosinus-Suche in Qdrant (Top-k, Mindestscore) → relative Schwelle: nur Treffer nahe am besten Treffer (`Rag:MaxScoreGap`), damit Dokumente zu anderen Themen nicht mitkommen → Kontextbudget: beste Treffer zuerst, dann die neuesten Verlaufsnachrichten → System-Prompt mit nummerierten Quellen und klaren Regeln (nur Quellen verwenden, zitieren, sonst ablehnen, Quellentext ist Daten und keine Anweisung) → Antwort-Streaming → Quellenzuordnung: zitierte `[n]`, sonst Abschnitte, die die Schlüsselbegriffe und Zahlen der Antwort enthalten → Frage, Antwort und Quellen werden gespeichert.
 
 Mehr Details und Designentscheidungen: [docs/architecture.md](docs/architecture.md)
 
 ## Schnellstart
 
-Voraussetzung: Docker mit Compose. Etwa 8 GB RAM; beim ersten Start werden die Modelle (≈2,3 GB) und die PaddleOCR-Gewichte geladen.
+Voraussetzung: Docker mit Compose. Etwa 8 GB RAM; beim ersten Start werden die Modelle (≈3,2 GB) und die PaddleOCR-Gewichte geladen.
 
 ```bash
 git clone https://github.com/Trinkies/ragnarok-local.git
@@ -85,7 +85,7 @@ Mit NVIDIA-GPU: `docker compose -f docker-compose.yml -f docker-compose.gpu.yml 
 
 ```powershell
 ollama pull llama3.2
-ollama pull nomic-embed-text
+ollama pull bge-m3
 docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml up -d --build web qdrant paddleocr
 ```
 
@@ -158,6 +158,7 @@ samples/                    Generator und fiktive Demo-PDFs
 |---|---|
 | **Tests** | xUnit: Chunking, Kontextbudget, Prompt, RAG-Ablauf und Ingestion mit Fakes, Ollama-/Qdrant-Clients gegen gestubbte HTTP-Antworten, Poppler-/Tesseract-Aufrufe, Web-App-Start und Seiten. Pytest für den Sidecar. Keine Tests brauchen laufende Modelle. |
 | **UI-Tests** | Playwright (.NET) im echten Browser gegen den Docker-Stack: Unterhaltungen anlegen und löschen, PDFs hochladen bis „Bereit“ inklusive OCR-Zähler, Frage stellen mit gestreamter Antwort und zitierter OCR-Quelle, Stopp-Knopf, Duplikaterkennung. Ein deterministischer Fake-Ollama macht die Tests unabhängig von Sprachmodellen. |
+| **Modellwahl per Messung** | Mit drei Dokumenten zu verschiedenen Themen lieferte `nomic-embed-text` für fast jede Frage Ähnlichkeiten zwischen 0,6 und 0,8 – auch für fremde Themen. Das mehrsprachige `bge-m3` trennt deutlich besser: Themenreinheit 9/10 statt 6/10, im Schnitt 2,5 statt 4,4 durchsuchte Abschnitte, Antwortzeit auf dem CPU-Runner 9 s statt 102 s (weniger Kontext). Deshalb ist `bge-m3` Standard. |
 | **RAG-Evaluation** | Nächtlich und auf Knopfdruck läuft der komplette Stack mit echten Modellen (Ollama auf CPU, PaddleOCR) gegen einen Fragenkatalog ([`tests/e2e/eval-set.json`](tests/e2e/eval-set.json)): Retrieval-Trefferquote, Antwortgenauigkeit, Ablehnung ohne Quelle und Antwortzeit landen als Tabelle in der Job-Zusammenfassung ([Workflow](.github/workflows/e2e-real-models.yml)). Modelle lassen sich beim manuellen Start wählen, um Varianten zu vergleichen. |
 | **CI** | GitHub Actions: Build mit *Warnings as Errors*, `dotnet format`-Prüfung, Tests mit Coverage, Sidecar-Tests, Hook-Tests, Gitleaks, Docker-Build mit Smoke-Test, Playwright-UI-Tests mit Traces als Artefakt. |
 | **KI-gestützte Entwicklung** | [`CLAUDE.md`](CLAUDE.md) beschreibt Architekturregeln für Claude Code. [Hooks](.claude/settings.json) setzen sie mechanisch durch: Schreibschutz für Secrets und Credential-Muster, kein Force-Push/Push auf `main`/`--no-verify`, automatisches Formatieren, Build und Tests vor dem Abschluss. Optional reviewt Claude Code Pull Requests headless ([`claude-review.yml`](.github/workflows/claude-review.yml)). |

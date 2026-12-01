@@ -1,7 +1,7 @@
 # Use an Ollama that runs natively on the host instead of the container.
 # Typical case: AMD Radeon on Windows/macOS, where GPU passthrough into Docker is not available.
 #
-#   ollama pull llama3.2 && ollama pull nomic-embed-text      (on the host)
+#   ollama pull llama3.2 && ollama pull bge-m3      (on the host)
 #   docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml up -d --build web qdrant paddleocr
 #
 # Naming the three services keeps the ollama containers from starting.
