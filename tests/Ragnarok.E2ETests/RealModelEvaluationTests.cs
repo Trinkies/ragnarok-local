@@ -89,7 +89,7 @@ public sealed class RealModelEvaluationTests(BrowserFixture fixture, ITestOutput
 
         Assert.True(retrievalRate >= Threshold("E2E_MIN_RETRIEVAL", 0.8), $"Retrieval hit rate {retrievalRate:P0} below threshold. See eval-report.md.");
         Assert.True(answerRate >= Threshold("E2E_MIN_ANSWER", 0.6), $"Answer accuracy {answerRate:P0} below threshold. See eval-report.md.");
-        Assert.True(purityRate >= Threshold("E2E_MIN_PURITY", 0.0), $"Topic purity {purityRate:P0} below threshold. See eval-report.md.");
+        Assert.True(purityRate >= Threshold("E2E_MIN_PURITY", 0.8), $"Topic purity {purityRate:P0} below threshold. See eval-report.md.");
     }
 
     private static async Task<EvalResult> AskAndCollectAsync(IPage page, EvalCase evalCase)

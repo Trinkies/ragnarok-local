@@ -93,7 +93,7 @@ public sealed class IngestionService(
 
             foreach (var chunk in TextChunker.Split(text, _options.ChunkSize, _options.ChunkOverlap, _options.MinChunkLength))
             {
-                var vector = await embeddings.EmbedAsync(chunk, ct);
+                var vector = await embeddings.EmbedAsync(chunk, EmbeddingKind.Document, ct);
                 if (!collectionReady)
                 {
                     await vectorStore.EnsureCollectionAsync(vector.Length, ct);

@@ -50,10 +50,40 @@ public class OllamaClientTests
     {
         var handler = new StubHttpHandler(_ => StubHttpHandler.Json("""{"embeddings":[[0.5,-0.25,1.0]]}"""));
 
-        var vector = await CreateClient(handler).EmbedAsync("Text", CancellationToken.None);
+        var vector = await CreateClient(handler).EmbedAsync("Text", EmbeddingKind.Document, CancellationToken.None);
 
         Assert.Equal(new[] { 0.5f, -0.25f, 1.0f }, vector);
         Assert.Contains("\"model\":\"nomic-embed-text\"", handler.Requests[0].Body, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("nomic-embed-text", null, EmbeddingKind.Query, "search_query: Frage")]
+    [InlineData("nomic-embed-text:v1.5", null, EmbeddingKind.Document, "search_document: Frage")]
+    [InlineData("bge-m3", null, EmbeddingKind.Query, "Frage")]
+    [InlineData("nomic-embed-text", "", EmbeddingKind.Query, "Frage")]
+    [InlineData("bge-m3", "query: ", EmbeddingKind.Query, "query: Frage")]
+    public async Task EmbedAsync_AddsTaskPrefixForTheModel(string model, string? queryPrefix, EmbeddingKind kind, string expectedInput)
+    {
+        var handler = new StubHttpHandler(_ => StubHttpHandler.Json("""{"embeddings":[[1.0]]}"""));
+        var client = new OllamaClient(
+            new HttpClient(handler) { BaseAddress = new Uri("http://ollama:11434/") },
+            MsOptions.Create(new OllamaOptions { EmbeddingModel = model, QueryPrefix = queryPrefix }));
+
+        await client.EmbedAsync("Frage", kind, CancellationToken.None);
+
+        using var body = JsonDocument.Parse(handler.Requests[0].Body);
+        Assert.Equal(expectedInput, body.RootElement.GetProperty("input").GetString());
+    }
+
+    [Fact]
+    public void EmbeddingFingerprint_ChangesWithModelOrDocumentPrefix_NotWithQueryPrefix()
+    {
+        var baseline = new OllamaOptions().EmbeddingFingerprint();
+
+        Assert.Equal(baseline, new OllamaOptions().EmbeddingFingerprint());
+        Assert.Equal(baseline, new OllamaOptions { QueryPrefix = "x: " }.EmbeddingFingerprint());
+        Assert.NotEqual(baseline, new OllamaOptions { EmbeddingModel = "bge-m3" }.EmbeddingFingerprint());
+        Assert.NotEqual(baseline, new OllamaOptions { DocumentPrefix = "" }.EmbeddingFingerprint());
     }
 
     [Fact]
@@ -61,7 +91,7 @@ public class OllamaClientTests
     {
         var handler = new StubHttpHandler(_ => StubHttpHandler.Json("""{"error":"model not found"}""", HttpStatusCode.NotFound));
 
-        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => CreateClient(handler).EmbedAsync("x", CancellationToken.None));
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => CreateClient(handler).EmbedAsync("x", EmbeddingKind.Query, CancellationToken.None));
 
         Assert.Contains("ollama pull", ex.Message, StringComparison.Ordinal);
     }
@@ -126,6 +156,32 @@ public class QdrantVectorStoreTests
             () => CreateStore(handler).EnsureCollectionAsync(768, CancellationToken.None));
 
         Assert.Contains("384", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EffectiveCollection_IncludesFingerprint()
+    {
+        Assert.Equal("documents-abc", new QdrantOptions { Fingerprint = "abc" }.EffectiveCollection);
+        Assert.Equal("documents", new QdrantOptions().EffectiveCollection);
+    }
+
+    [Fact]
+    public async Task CollectionExistsAsync_NotFound_ReturnsFalse()
+    {
+        var handler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
+
+        Assert.False(await CreateStore(handler).CollectionExistsAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public void StaleCollections_OnlyOwnOlderProfiles()
+    {
+        using var list = JsonDocument.Parse(
+            """{"result":{"collections":[{"name":"documents"},{"name":"documents-old1"},{"name":"documents-cur"},{"name":"other"}]}}""");
+
+        var stale = QdrantVectorStore.StaleCollections(list.RootElement, "documents", "documents-cur");
+
+        Assert.Equal(new[] { "documents", "documents-old1" }, stale);
     }
 
     [Fact]

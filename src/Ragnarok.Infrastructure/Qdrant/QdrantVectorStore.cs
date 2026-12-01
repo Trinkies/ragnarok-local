@@ -14,7 +14,13 @@ public sealed class QdrantOptions
 
     public Uri BaseUrl { get; set; } = new("http://localhost:6333");
 
+    /// <summary>Base name. The effective collection is "{Collection}-{fingerprint}", see <see cref="EffectiveCollection"/>.</summary>
     public string Collection { get; set; } = "documents";
+
+    /// <summary>Embedding fingerprint, set at startup from the Ollama options (not meant to be configured).</summary>
+    public string? Fingerprint { get; set; }
+
+    public string EffectiveCollection => string.IsNullOrEmpty(Fingerprint) ? Collection : $"{Collection}-{Fingerprint}";
 }
 
 /// <summary>Qdrant via its REST API. Cosine distance; one point per chunk; payload carries the citation data.</summary>
@@ -23,7 +29,8 @@ public sealed class QdrantVectorStore(
     IOptions<QdrantOptions> options,
     ILogger<QdrantVectorStore> logger) : IVectorStore
 {
-    private readonly string _collection = Uri.EscapeDataString(options.Value.Collection);
+    private readonly string _baseName = options.Value.Collection;
+    private readonly string _collection = Uri.EscapeDataString(options.Value.EffectiveCollection);
 
     public async Task EnsureCollectionAsync(int vectorSize, CancellationToken ct)
     {
@@ -106,6 +113,55 @@ public sealed class QdrantVectorStore(
         }
 
         response.EnsureSuccessStatusCode();
+    }
+
+    public async Task<bool> CollectionExistsAsync(CancellationToken ct)
+    {
+        using var response = await http.GetAsync($"collections/{_collection}", ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return true;
+    }
+
+    public async Task DeleteStaleCollectionsAsync(CancellationToken ct)
+    {
+        var list = await http.GetFromJsonAsync<JsonElement>("collections", ct);
+        foreach (var name in StaleCollections(list, _baseName, Uri.UnescapeDataString(_collection)))
+        {
+            using var response = await http.DeleteAsync($"collections/{Uri.EscapeDataString(name)}", ct);
+            response.EnsureSuccessStatusCode();
+            logger.LogInformation("Deleted stale Qdrant collection {Collection}", name);
+        }
+    }
+
+    /// <summary>Collections named like ours (base or base-fingerprint) except the current one. Others are left alone.</summary>
+    internal static IReadOnlyList<string> StaleCollections(JsonElement list, string baseName, string current)
+    {
+        var stale = new List<string>();
+        if (!list.TryGetProperty("result", out var result) || !result.TryGetProperty("collections", out var collections))
+        {
+            return stale;
+        }
+
+        foreach (var c in collections.EnumerateArray())
+        {
+            var name = c.GetProperty("name").GetString();
+            if (name is null || name == current)
+            {
+                continue;
+            }
+
+            if (name == baseName || name.StartsWith(baseName + "-", StringComparison.Ordinal))
+            {
+                stale.Add(name);
+            }
+        }
+
+        return stale;
     }
 
     internal static int? ReadVectorSize(JsonElement info)

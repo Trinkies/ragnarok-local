@@ -22,6 +22,12 @@ public sealed class RagOptions
     /// <summary>Cosine similarity below which a hit is ignored.</summary>
     public float MinScore { get; set; } = 0.35f;
 
+    /// <summary>
+    /// Keep only hits whose score is at most this far below the best hit (0 = off). An absolute threshold
+    /// alone keeps off-topic chunks, because unrelated texts in the same language still score fairly high.
+    /// </summary>
+    public float MaxScoreGap { get; set; } = 0.1f;
+
     /// <summary>Upper bound for retrieved context plus history, in characters.</summary>
     public int MaxContextChars { get; set; } = 12000;
 

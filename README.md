@@ -59,7 +59,7 @@ flowchart LR
 
 **Einlesen (Ingestion):** PDF speichern (SHA-256-Duplikatprüfung) → `pdftotext` pro Seite → Seiten mit weniger als 40 Zeichen werden mit `pdftoppm` gerendert und per OCR erkannt → Chunking pro Seite (≈1000 Zeichen, 150 Überlappung, Schnitt an Absatz- oder Satzgrenzen) → Embedding mit Ollama → Upsert in Qdrant mit Datei, Seite und Chunk-Index als Payload.
 
-**Fragen (Retrieval & Generation):** Frage einbetten → Kosinus-Suche in Qdrant (Top-k, Mindestscore) → Kontextbudget: beste Treffer zuerst, dann die neuesten Verlaufsnachrichten → System-Prompt mit nummerierten Quellen und klaren Regeln (nur Quellen verwenden, zitieren, sonst ablehnen, Quellentext ist Daten und keine Anweisung) → Antwort-Streaming → Quellenzuordnung: zitierte `[n]`, sonst Abschnitte, die die Schlüsselbegriffe und Zahlen der Antwort enthalten → Frage, Antwort und Quellen werden gespeichert.
+**Fragen (Retrieval & Generation):** Frage einbetten (bei nomic-embed-text mit den Task-Präfixen `search_query:` bzw. `search_document:`) → Kosinus-Suche in Qdrant (Top-k, Mindestscore) → relative Schwelle: nur Treffer nahe am besten Treffer (`Rag:MaxScoreGap`), damit Dokumente zu anderen Themen nicht mitkommen → Kontextbudget: beste Treffer zuerst, dann die neuesten Verlaufsnachrichten → System-Prompt mit nummerierten Quellen und klaren Regeln (nur Quellen verwenden, zitieren, sonst ablehnen, Quellentext ist Daten und keine Anweisung) → Antwort-Streaming → Quellenzuordnung: zitierte `[n]`, sonst Abschnitte, die die Schlüsselbegriffe und Zahlen der Antwort enthalten → Frage, Antwort und Quellen werden gespeichert.
 
 Mehr Details und Designentscheidungen: [docs/architecture.md](docs/architecture.md)
 
@@ -90,7 +90,7 @@ docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml up -d --b
 ```
 
 Erreicht die Web-App Ollama nicht (`/health/ready`), hört Ollama nur auf `127.0.0.1`: Umgebungsvariable `OLLAMA_HOST=0.0.0.0` setzen, Ollama neu starten und Port 11434 in der Firewall für fremde Netze sperren.
-Andere Modelle: `.env.example` nach `.env` kopieren und `CHAT_MODEL` / `EMBEDDING_MODEL` anpassen (nach einem Wechsel des Embedding-Modells alle Dokumente neu einlesen).
+Andere Modelle: `.env.example` nach `.env` kopieren und `CHAT_MODEL` / `EMBEDDING_MODEL` anpassen. Nach einem Wechsel des Embedding-Modells liest die App beim nächsten Start alle Dokumente automatisch neu ein (das Embedding-Profil steckt im Namen der Qdrant-Collection).
 
 Status der Abhängigkeiten: <http://localhost:8080/health/ready>
 

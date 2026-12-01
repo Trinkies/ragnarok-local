@@ -26,6 +26,8 @@ public static class DependencyInjection
         services.Configure<RagOptions>(configuration.GetSection(RagOptions.SectionName));
         services.Configure<OllamaOptions>(configuration.GetSection(OllamaOptions.SectionName));
         services.Configure<QdrantOptions>(configuration.GetSection(QdrantOptions.SectionName));
+        services.AddOptions<QdrantOptions>()
+            .PostConfigure<IOptions<OllamaOptions>>((qdrant, ollama) => qdrant.Fingerprint = ollama.Value.EmbeddingFingerprint());
         services.Configure<PopplerOptions>(configuration.GetSection(PopplerOptions.SectionName));
         services.Configure<OcrOptions>(configuration.GetSection(OcrOptions.SectionName));
         services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.SectionName));

@@ -111,6 +111,41 @@ public sealed class DocumentService(
         logger.LogInformation("Deleted document {FileName}", document.FileName);
     }
 
+    /// <summary>
+    /// Called at startup. If the vector collection for the current embedding profile is missing
+    /// (new model or new prefixes), every processed document is queued again and old collections are dropped.
+    /// Returns the number of re-queued documents. The caller's worker picks them up.
+    /// </summary>
+    public async Task<int> ReindexIfEmbeddingProfileChangedAsync(CancellationToken ct)
+    {
+        if (await vectorStore.CollectionExistsAsync(ct))
+        {
+            return 0;
+        }
+
+        await using var db = await dbFactory.CreateAsync(ct);
+        var processed = await db.Documents
+            .Where(d => d.Status == DocumentStatus.Ready || d.Status == DocumentStatus.Failed)
+            .ToListAsync(ct);
+
+        foreach (var document in processed)
+        {
+            document.Status = DocumentStatus.Queued;
+            document.Error = null;
+        }
+
+        await db.SaveChangesAsync(ct);
+        await vectorStore.DeleteStaleCollectionsAsync(ct);
+
+        if (processed.Count > 0)
+        {
+            logger.LogInformation(
+                "Embedding profile changed: re-indexing {Count} document(s) with the new model/prefixes", processed.Count);
+        }
+
+        return processed.Count;
+    }
+
     private static async Task<bool> LooksLikePdfAsync(Stream content, CancellationToken ct)
     {
         if (!content.CanSeek)
