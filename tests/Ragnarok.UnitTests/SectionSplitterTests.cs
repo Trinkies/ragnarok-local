@@ -1,0 +1,91 @@
+using Ragnarok.Application.Ingestion;
+using Ragnarok.Application.Options;
+
+namespace Ragnarok.UnitTests;
+
+public sealed class SectionSplitterTests
+{
+    [Theory]
+    [InlineData("3. Wände und Dach")]
+    [InlineData("4. Pflege und Garantie")]
+    [InlineData("2.1 Fundament vorbereiten")]
+    [InlineData("2.1. Fundament vorbereiten")]
+    [InlineData("WARTUNGSPROTOKOLL")]
+    [InlineData("TECHNISCHE DATEN")]
+    public void IsHeading_NumberedOrCapitalShortLines_True(string line) =>
+        Assert.True(SectionSplitter.IsHeading(line));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("14.03.2026 Entkalkt, Dichtung getauscht")]
+    [InlineData("2 Personen und ein Akkuschrauber genügen.")]
+    [InlineData("2 Personen und ein Akkuschrauber")]
+    [InlineData("Die Garantie beträgt 10 Jahre auf das Holz.")]
+    [InlineData("Hinweis:")]
+    [InlineData("3. Dann die Dachplatten von unten nach oben auflegen und jede Platte verschrauben")]
+    [InlineData("OK")]
+    public void IsHeading_DatesSentencesAndFragments_False(string line) =>
+        Assert.False(SectionSplitter.IsHeading(line));
+
+    [Fact]
+    public void Split_TwoHeadingsOnOnePage_KeepsTopicsApart()
+    {
+        const string page = """
+            Die Dachneigung beträgt 15 Grad.
+            4. Pflege und Garantie
+            Die Garantie beträgt 10 Jahre.
+            """;
+
+        var sections = SectionSplitter.Split("3. Wände und Dach\n" + page, carriedHeading: null);
+
+        Assert.Equal(2, sections.Count);
+        Assert.Equal("3. Wände und Dach", sections[0].Heading);
+        Assert.Contains("15 Grad", sections[0].Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Garantie", sections[0].Text, StringComparison.Ordinal);
+        Assert.Equal("4. Pflege und Garantie", sections[1].Heading);
+        Assert.Contains("10 Jahre", sections[1].Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Split_TextBeforeFirstHeading_BelongsToCarriedHeading()
+    {
+        var sections = SectionSplitter.Split("Fortsetzung von Seite 1.\n5. Störungen\nText.", "4. Reinigung");
+
+        Assert.Equal("4. Reinigung", sections[0].Heading);
+        Assert.Equal("5. Störungen", sections[1].Heading);
+    }
+
+    [Fact]
+    public void LastHeading_HeadingAsLastLine_IsCarriedToNextPage()
+    {
+        Assert.Equal("6. Garantie", SectionSplitter.LastHeading("Text.\n6. Garantie\n", "5. Störungen"));
+        Assert.Equal("5. Störungen", SectionSplitter.LastHeading("Nur Text.", "5. Störungen"));
+    }
+
+    [Fact]
+    public void DocumentTitle_FirstLineOrFileName()
+    {
+        Assert.Equal("Nordlicht K3 – Bedienungsanleitung",
+            SectionSplitter.DocumentTitle("\n  Nordlicht K3 – Bedienungsanleitung\nText", "handbuch.pdf"));
+        Assert.Equal("scan", SectionSplitter.DocumentTitle("Dies ist ein langer Satz am Anfang.", "scan.pdf"));
+        Assert.Equal("scan", SectionSplitter.DocumentTitle("", "scan.pdf"));
+    }
+
+    [Fact]
+    public void ContextHeader_CombinesTitleAndHeading()
+    {
+        Assert.Equal("Gartenhaus › 4. Pflege", SectionSplitter.ContextHeader("Gartenhaus", "4. Pflege"));
+        Assert.Equal("Gartenhaus", SectionSplitter.ContextHeader("Gartenhaus", null));
+        Assert.Equal("WARTUNGSPROTOKOLL", SectionSplitter.ContextHeader("WARTUNGSPROTOKOLL", "WARTUNGSPROTOKOLL"));
+    }
+
+    [Fact]
+    public void ChunkingProfile_ChangesWithChunkSettings()
+    {
+        var baseline = new RagOptions().ChunkingProfile();
+
+        Assert.Equal(baseline, new RagOptions().ChunkingProfile());
+        Assert.NotEqual(baseline, new RagOptions { ChunkSize = 800 }.ChunkingProfile());
+        Assert.Contains($"v{SectionSplitter.Version}", baseline, StringComparison.Ordinal);
+    }
+}

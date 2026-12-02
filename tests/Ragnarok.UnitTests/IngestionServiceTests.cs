@@ -35,6 +35,27 @@ public sealed class IngestionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task IngestAsync_Headings_SplitTopicsAndPrefixChunksWithTitleAndHeading()
+    {
+        var id = await AddDocumentAsync();
+        const string page1 = "Gartenhaus Fjordblick 2 – Aufbauanleitung\n1. Lieferumfang\n" + LongText + "\n3. Wände und Dach";
+        const string page2 = "Die Dachneigung beträgt 15 Grad, die Dachplatten werden von unten verschraubt.\n"
+            + "4. Pflege und Garantie\nAuf das Holz gibt es 10 Jahre Garantie, auf Beschläge 2 Jahre.";
+        var service = CreateService(new FakePdf(page1, page2), []);
+
+        await service.IngestAsync(id, CancellationToken.None);
+
+        var texts = _vectors.Records.Select(r => r.Payload.Text).ToList();
+        Assert.Equal(3, texts.Count);
+        Assert.StartsWith("Gartenhaus Fjordblick 2 – Aufbauanleitung › 1. Lieferumfang\n", texts[0], StringComparison.Ordinal);
+        Assert.StartsWith("Gartenhaus Fjordblick 2 – Aufbauanleitung › 3. Wände und Dach\n", texts[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("Garantie", texts[1], StringComparison.Ordinal);
+        Assert.StartsWith("Gartenhaus Fjordblick 2 – Aufbauanleitung › 4. Pflege und Garantie\n", texts[2], StringComparison.Ordinal);
+        Assert.Equal(texts, _embeddings.Inputs);
+        Assert.Equal(new[] { 1, 2, 2 }, _vectors.Records.Select(r => r.Payload.PageNumber));
+    }
+
+    [Fact]
     public async Task IngestAsync_ScannedPage_UsesFirstOcrEngineThatReturnsText()
     {
         var id = await AddDocumentAsync();

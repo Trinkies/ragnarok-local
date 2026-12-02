@@ -9,6 +9,10 @@ public sealed class RagOptions
     public int ChunkSize { get; set; } = 1000;
 
     /// <summary>Characters repeated between neighbouring chunks so sentences at the border are not lost.</summary>
+    /// <summary>Everything that decides chunk boundaries and chunk text; part of the embedding fingerprint.</summary>
+    public string ChunkingProfile() =>
+        $"sections-v{Ingestion.SectionSplitter.Version}/{ChunkSize}/{ChunkOverlap}/{MinChunkLength}";
+
     public int ChunkOverlap { get; set; } = 150;
 
     /// <summary>Chunks shorter than this are dropped (page numbers, footers, stray headings).</summary>

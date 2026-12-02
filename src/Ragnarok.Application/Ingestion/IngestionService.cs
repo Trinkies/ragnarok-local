@@ -73,6 +73,8 @@ public sealed class IngestionService(
         var collectionReady = false;
         var chunkIndex = 0;
         var ocrPages = 0;
+        string? documentTitle = null;
+        string? carriedHeading = null;
 
         for (var i = 0; i < pages.Count; i++)
         {
@@ -91,7 +93,10 @@ public sealed class IngestionService(
                 }
             }
 
-            foreach (var chunk in TextChunker.Split(text, _options.ChunkSize, _options.ChunkOverlap, _options.MinChunkLength))
+            documentTitle ??= SectionSplitter.DocumentTitle(text, document.FileName);
+
+            (var chunks, carriedHeading) = ChunkPage(text, documentTitle, carriedHeading);
+            foreach (var chunk in chunks)
             {
                 var vector = await embeddings.EmbedAsync(chunk, EmbeddingKind.Document, ct);
                 if (!collectionReady)
@@ -123,6 +128,31 @@ public sealed class IngestionService(
         }
 
         return new IngestionResult(pages.Count, ocrPages, chunkIndex);
+    }
+
+    /// <summary>
+    /// Page → sections at headings → size-limited chunks, each prefixed with "Title › Heading".
+    /// The header is embedded and stored with the chunk, so retrieval and the model both see the context.
+    /// </summary>
+    private (List<string> Chunks, string? LastHeading) ChunkPage(string pageText, string documentTitle, string? carriedHeading)
+    {
+        var chunks = new List<string>();
+        foreach (var section in SectionSplitter.Split(pageText, carriedHeading))
+        {
+            if (section.Text.Trim() == documentTitle)
+            {
+                continue; // the title line alone is not content; it is in every header anyway
+            }
+
+            var header = SectionSplitter.ContextHeader(documentTitle, section.Heading);
+            var maxBody = Math.Max(_options.ChunkSize - header.Length - 1, _options.ChunkSize / 2);
+            foreach (var body in TextChunker.Split(section.Text, maxBody, Math.Min(_options.ChunkOverlap, (maxBody / 2) - 1), _options.MinChunkLength))
+            {
+                chunks.Add(header + "\n" + body);
+            }
+        }
+
+        return (chunks, SectionSplitter.LastHeading(pageText, carriedHeading));
     }
 
     /// <summary>Tries each configured OCR engine in order and returns the first usable result.</summary>

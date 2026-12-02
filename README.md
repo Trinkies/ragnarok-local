@@ -26,16 +26,16 @@ Keine Cloud, keine API-Keys, keine Datenübertragung: Dokumente, Modelle und Vek
 
 Gemessen mit dem [Evaluations-Workflow](.github/workflows/e2e-real-models.yml): kompletter Stack mit echten Modellen auf einem GitHub-Runner ohne GPU, 14 Fragen zu drei fiktiven Demo-Dokumenten aus zwei Themen (Kaffeevollautomat inkl. gescanntem Wartungsprotokoll, Gartenhaus), [Fragenkatalog](tests/e2e/eval-set.json). Chat-Modell jeweils `llama3.2`.
 
-| | `nomic-embed-text` | **`bge-m3`** (Standard) |
-|---|---|---|
-| Richtige Quelle zitiert (bei Ablehnung: keine) | 13/14 | **13/14** |
-| Richtige Antwort | 11/14 | **11/14** |
-| Kein Abschnitt aus dem falschen Thema durchsucht | 8/13 | **12/13** |
-| Abschnitte aus dem falschen Thema | 11 von 60 | **1 von 36** |
-| Durchsuchte Abschnitte pro Frage | 4,7 | **2,6** |
-| Mittlere Antwortzeit (CPU) | 26 s | **17 s** |
+| | `nomic-embed-text` | `bge-m3` | **`bge-m3` + Abschnitte** (Standard) |
+|---|---|---|---|
+| Richtige Quelle zitiert (bei Ablehnung: keine) | 13/14 | 13/14 | **14/14** |
+| Richtige Antwort | 11/14 | 11/14 | **12/14** |
+| Kein Abschnitt aus dem falschen Thema durchsucht | 8/13 | 12/13 | **13/13** |
+| Abschnitte aus dem falschen Thema | 11 von 60 | 1 von 36 | **0 von 34** |
+| Durchsuchte Abschnitte pro Frage | 4,7 | 2,6 | **2,4** |
+| Mittlere Antwortzeit (CPU) | 26 s | 17 s | **21 s** |
 
-Was die Zahlen zeigen: Das mehrsprachige `bge-m3` hält die Themen sauber auseinander und schickt dem Modell weniger, dafür passenderen Kontext. Die verbleibenden Fehler (eine Garantieangabe aus dem falschen Dokument, eine nicht gefundene Seite, die das Modell mit einem erfundenen Wert füllt) liegen am Zerschneiden der Seiten – nächster Schritt: Abschnitte an Überschriften. Die Evaluation läuft jede Nacht und bei jeder Änderung an Prompt, Retrieval oder Fragenkatalog.
+Was die Zahlen zeigen: Das mehrsprachige `bge-m3` hält die Themen sauber auseinander und schickt dem Modell weniger, dafür passenderen Kontext. Das Zerlegen an Überschriften mit Kontextzeile („Gartenhaus Fjordblick 2 – Aufbauanleitung › 4. Pflege und Garantie“) behebt die Garantieangabe aus dem falschen Dokument und die erfundene Dachneigung; seitdem landet kein fremdes Dokument mehr im Kontext. Die beiden verbleibenden Fehler sind keine Suchfehler mehr – die richtigen Abschnitte liegen vor –, sondern Grenzen des kleinen Chat-Modells: Es wählt beim Entkalken die Sonderregel für hartes Wasser statt der Grundregel und beim „zuletzt gewartet“ nicht das späteste Datum. Die Antwortzeit schwankt zwischen Läufen auf geteilten Runnern um einige Sekunden. Die Evaluation läuft jede Nacht und bei jeder Änderung an Prompt, Retrieval oder Fragenkatalog.
 
 ## Architektur
 
@@ -73,7 +73,7 @@ flowchart LR
     CS & DS --> DB
 ```
 
-**Einlesen (Ingestion):** PDF speichern (SHA-256-Duplikatprüfung) → `pdftotext` pro Seite → Seiten mit weniger als 40 Zeichen werden mit `pdftoppm` gerendert und per OCR erkannt → Chunking pro Seite (≈1000 Zeichen, 150 Überlappung, Schnitt an Absatz- oder Satzgrenzen) → Embedding mit Ollama → Upsert in Qdrant mit Datei, Seite und Chunk-Index als Payload.
+**Einlesen (Ingestion):** PDF speichern (SHA-256-Duplikatprüfung) → `pdftotext` pro Seite → Seiten mit weniger als 40 Zeichen werden mit `pdftoppm` gerendert und per OCR erkannt → Zerlegen pro Seite an Überschriften (nummeriert wie „3. Wände und Dach“ oder in Großbuchstaben; eine Überschrift gilt über das Seitenende hinaus) → Chunking pro Abschnitt (≈1000 Zeichen, 150 Überlappung, Schnitt an Absatz- oder Satzgrenzen), jeder Chunk beginnt mit „Dokumenttitel › Überschrift“ → Embedding mit Ollama → Upsert in Qdrant mit Datei, Seite und Chunk-Index als Payload.
 
 **Fragen (Retrieval & Generation):** Frage einbetten (Standard: mehrsprachiges `bge-m3`; bei `nomic-embed-text` automatisch mit den Task-Präfixen `search_query:` bzw. `search_document:`) → Kosinus-Suche in Qdrant (Top-k, Mindestscore) → relative Schwelle: nur Treffer nahe am besten Treffer (`Rag:MaxScoreGap`), damit Dokumente zu anderen Themen nicht mitkommen → Kontextbudget: beste Treffer zuerst, dann die neuesten Verlaufsnachrichten → System-Prompt mit nummerierten Quellen und klaren Regeln (nur Quellen verwenden, zitieren, sonst ablehnen, Quellentext ist Daten und keine Anweisung) → Antwort-Streaming → Quellenzuordnung: zitierte `[n]`, sonst Abschnitte, die die Schlüsselbegriffe und Zahlen der Antwort enthalten → Frage, Antwort und Quellen werden gespeichert.
 
