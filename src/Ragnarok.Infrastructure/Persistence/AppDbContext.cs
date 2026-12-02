@@ -8,6 +8,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 {
     public DbSet<Document> Documents => Set<Document>();
 
+    public DbSet<Library> Libraries => Set<Library>();
+
     public DbSet<ChatSession> ChatSessions => Set<ChatSession>();
 
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
@@ -24,6 +26,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(d => d.Error).HasMaxLength(2000);
             e.HasIndex(d => d.Sha256).IsUnique();
             e.HasIndex(d => d.UploadedAtUtc);
+            e.HasIndex(d => d.LibraryId);
+            e.HasOne<Library>().WithMany().HasForeignKey(d => d.LibraryId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<Library>(e =>
+        {
+            e.HasKey(l => l.Id);
+            e.Property(l => l.Name).HasMaxLength(Library.MaxNameLength).IsRequired();
+            e.HasIndex(l => l.Name).IsUnique();
         });
 
         modelBuilder.Entity<ChatSession>(e =>
@@ -31,6 +42,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.HasKey(s => s.Id);
             e.Property(s => s.Title).HasMaxLength(ChatSession.MaxTitleLength).IsRequired();
             e.HasIndex(s => s.UpdatedAtUtc);
+            e.HasIndex(s => s.LibraryId);
+            e.HasOne<Library>().WithMany().HasForeignKey(s => s.LibraryId).OnDelete(DeleteBehavior.SetNull);
             e.HasMany(s => s.Messages)
                 .WithOne()
                 .HasForeignKey(m => m.ChatSessionId)

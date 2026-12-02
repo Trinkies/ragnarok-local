@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Ragnarok.Application.Chat;
 using Ragnarok.Application.Ingestion;
+using Ragnarok.Application.Libraries;
 
 namespace Ragnarok.Application;
 
@@ -13,6 +14,7 @@ public static class DependencyInjection
         services.AddScoped<ChatSessionService>();
         services.AddScoped<DocumentService>();
         services.AddScoped<IngestionService>();
+        services.AddScoped<LibraryService>();
         return services;
     }
 }

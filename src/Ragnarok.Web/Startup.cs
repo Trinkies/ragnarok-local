@@ -9,7 +9,7 @@ internal static class DatabaseInitializer
 {
     /// <summary>
     /// Creates the data directory and the SQLite schema.
-    /// EnsureCreated keeps the demo at "one command"; switching to EF migrations is listed in the roadmap.
+    /// EnsureCreated keeps the demo at "one command"; <see cref="SchemaUpgrader"/> adds what later versions need to existing databases.
     /// </summary>
     public static async Task InitializeAsync(IServiceProvider services, StorageOptions storage)
     {
@@ -17,6 +17,7 @@ internal static class DatabaseInitializer
         var factory = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         await using var db = await factory.CreateDbContextAsync();
         await db.Database.EnsureCreatedAsync();
+        await SchemaUpgrader.UpgradeAsync(db, CancellationToken.None);
     }
 }
 

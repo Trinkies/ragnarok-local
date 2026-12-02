@@ -84,8 +84,21 @@ internal sealed class FakeVectorStore : IVectorStore
         return Task.CompletedTask;
     }
 
-    public Task<IReadOnlyList<SearchHit>> SearchAsync(float[] queryVector, int topK, float minScore, CancellationToken ct) =>
-        Task.FromResult(Hits);
+    /// <summary>The document filter of the last search; null means "all documents".</summary>
+    public IReadOnlyCollection<Guid>? LastDocumentFilter { get; private set; }
+
+    public int Searches { get; private set; }
+
+    public Task<IReadOnlyList<SearchHit>> SearchAsync(
+        float[] queryVector, int topK, float minScore, IReadOnlyCollection<Guid>? documentIds, CancellationToken ct)
+    {
+        Searches++;
+        LastDocumentFilter = documentIds;
+        IReadOnlyList<SearchHit> hits = documentIds is null
+            ? Hits
+            : Hits.Where(h => documentIds.Contains(h.Payload.DocumentId)).ToList();
+        return Task.FromResult(hits);
+    }
 
     public Task DeleteByDocumentAsync(Guid documentId, CancellationToken ct)
     {
@@ -144,8 +157,14 @@ internal sealed class FakeFileStore : IDocumentFileStore
 {
     public string GetAbsolutePath(string storagePath) => "/fake/" + storagePath;
 
-    public Task<StoredFile> SaveAsync(string originalFileName, Stream content, CancellationToken ct) =>
-        throw new NotSupportedException();
+    public List<string> Saved { get; } = [];
+
+    public Task<StoredFile> SaveAsync(string originalFileName, Stream content, CancellationToken ct)
+    {
+        var sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(content));
+        Saved.Add(originalFileName);
+        return Task.FromResult(new StoredFile($"{sha}.pdf", sha, content.Length));
+    }
 
     public void Delete(string storagePath)
     {

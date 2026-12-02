@@ -113,7 +113,7 @@ public class QdrantVectorStoreTests
             """;
         var handler = new StubHttpHandler(_ => StubHttpHandler.Json(json));
 
-        var hits = await CreateStore(handler).SearchAsync([0.1f], topK: 3, minScore: 0.4f, CancellationToken.None);
+        var hits = await CreateStore(handler).SearchAsync([0.1f], topK: 3, minScore: 0.4f, documentIds: null, CancellationToken.None);
 
         var hit = Assert.Single(hits);
         Assert.Equal(0.83f, hit.Score, 3);
@@ -121,6 +121,33 @@ public class QdrantVectorStoreTests
         Assert.Equal("/collections/documents/points/search", handler.Requests[0].Path);
         Assert.Contains("\"score_threshold\":0.4", handler.Requests[0].Body, StringComparison.Ordinal);
         Assert.Contains("\"limit\":3", handler.Requests[0].Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("filter", handler.Requests[0].Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SearchAsync_WithDocumentIds_SendsMatchAnyFilter()
+    {
+        var handler = new StubHttpHandler(_ => StubHttpHandler.Json("""{"result":[]}"""));
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+
+        await CreateStore(handler).SearchAsync([0.1f], 3, 0f, [a, b], CancellationToken.None);
+
+        var body = handler.Requests[0].Body;
+        Assert.Contains("\"filter\":{\"must\":[{\"key\":\"document_id\",\"match\":{\"any\":[", body, StringComparison.Ordinal);
+        Assert.Contains(a.ToString(), body, StringComparison.Ordinal);
+        Assert.Contains(b.ToString(), body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SearchAsync_EmptyDocumentFilter_ReturnsEmptyWithoutRequest()
+    {
+        var handler = new StubHttpHandler(_ => throw new InvalidOperationException("must not be called"));
+
+        var hits = await CreateStore(handler).SearchAsync([0.1f], 3, 0f, [], CancellationToken.None);
+
+        Assert.Empty(hits);
+        Assert.Empty(handler.Requests);
     }
 
     [Fact]
@@ -128,7 +155,7 @@ public class QdrantVectorStoreTests
     {
         var handler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
 
-        var hits = await CreateStore(handler).SearchAsync([0.1f], 3, 0f, CancellationToken.None);
+        var hits = await CreateStore(handler).SearchAsync([0.1f], 3, 0f, documentIds: null, CancellationToken.None);
 
         Assert.Empty(hits);
     }
