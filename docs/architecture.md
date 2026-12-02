@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart TB
-    Web[Ragnarok.Web<br/>Blazor · Composition Root] --> App[Ragnarok.Application<br/>Use Cases · Ports]
+    Web[Ragnarok.Web<br/>Blazor · REST-API · Composition Root] --> App[Ragnarok.Application<br/>Use Cases · Ports]
     Web --> Infra[Ragnarok.Infrastructure<br/>Adapter]
     Infra --> App
     App --> Domain[Ragnarok.Domain<br/>Entitäten]
@@ -23,9 +23,9 @@ sequenceDiagram
     participant Q as Qdrant
     participant D as SQLite
     U->>C: Frage
-    C->>D: Frage speichern, Verlauf laden
+    C->>D: Frage speichern, Verlauf und Sammlung laden
     C->>O: Embedding der Frage
-    C->>Q: Top-k Suche (Kosinus, Mindestscore)
+    C->>Q: Top-k Suche (Kosinus, Mindestscore, ggf. nur Dokumente der Sammlung)
     C-->>U: Quellen (vor dem ersten Token)
     C->>O: System-Prompt + Verlauf + Frage (stream)
     O-->>C: Tokens
@@ -48,4 +48,8 @@ sequenceDiagram
 | Prompt | nummerierte Quellen, Zitierpflicht, feste Ablehnung | Reduziert Halluzinationen und macht Antworten prüfbar. Quellentext wird als Daten markiert (Prompt-Injection aus PDFs). |
 | Hintergrundverarbeitung | `Channel<Guid>` + `BackgroundService` | Upload antwortet sofort; ein Dokument nach dem anderen, damit Chat-Antworten nicht ausgebremst werden. Unfertige Dokumente werden nach einem Neustart erneut eingereiht. |
 | Wechsel des Embedding-Modells | wird erkannt und abgelehnt | `EnsureCollectionAsync` vergleicht die Vektorgröße und fordert ein Neu-Einlesen statt still falscher Treffer. |
+| Sammlungen | Filter auf die Dokument-IDs der Sammlung (`match any` auf `document_id`) | Die Zuordnung steht nur in SQLite. Ein Dokument in eine andere Sammlung zu verschieben, ist deshalb ein Datenbank-Update ohne neues Embedding; der Filter nutzt den vorhandenen Keyword-Index. Für Sammlungen mit Tausenden Dokumenten wäre die Sammlungs-ID in der Payload günstiger. |
+| Leere Sammlung | keine Suche, Modell lehnt ab | Eine Unterhaltung auf eine leere Sammlung bekommt keine Quellen, statt still auf alle Dokumente auszuweichen. |
+| REST-API | Minimal APIs im Web-Projekt über denselben Use Cases | Keine eigene Logik: Oberfläche und API verhalten sich gleich. Fragen als komplette Antwort oder als Server-Sent Events (Quellen, Tokens, Abschluss). Ohne Schlüssel nur lokal erreichbar; mit `Api:Key` ist der Header `X-Api-Key` Pflicht. |
+| Schema-Änderungen | `EnsureCreated` + `SchemaUpgrader` | `EnsureCreated` ändert bestehende Datenbanken nie. Ergänzungen (z. B. Sammlungen) prüft und ergänzt ein kleiner, idempotenter Schritt beim Start. |
 | Blazor Server + EF Core | DbContext pro Operation | Circuits leben lange; ein langlebiger DbContext wäre nicht threadsicher und würde veralten. |

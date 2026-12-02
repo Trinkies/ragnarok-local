@@ -23,14 +23,14 @@ Qdrant (vectors), Poppler (text extraction), PaddleOCR + Tesseract (scanned page
 - `Ragnarok.Domain` – entities and their invariants. **No dependencies.**
 - `Ragnarok.Application` – use cases (`ChatService`, `IngestionService`, `DocumentService`), ports in `Abstractions/Ports.cs`, pure logic (`TextChunker`, `ContextBudget`, `PromptBuilder`).
 - `Ragnarok.Infrastructure` – adapters: Ollama, Qdrant (REST), Poppler/Tesseract (CLI via `IProcessRunner`), PaddleOCR (HTTP sidecar), EF Core SQLite, background ingestion.
-- `Ragnarok.Web` – Blazor components and composition root only. No business logic in `.razor` files.
+- `Ragnarok.Web` – Blazor components, REST API (`Api/`, minimal APIs) and composition root. No business logic in `.razor` files or endpoints: both call the same Application services.
 - `services/paddleocr` – Python FastAPI sidecar, the only Python in the repo.
 
 ## Rules
 1. **Ports before adapters.** New external system → interface in Application, implementation in Infrastructure, fake in `tests/Ragnarok.UnitTests/Fakes.cs`.
 2. **Every behaviour change comes with a test.** Pure logic gets unit tests; adapters get tests against `StubHttpHandler` / `RecordingRunner`. Unit and integration tests must not need a running Ollama, Qdrant or Docker. UI changes get a Playwright test in `tests/Ragnarok.E2ETests` (skipped unless `E2E_BASE_URL` is set; CI runs them against the fake Ollama in `tests/e2e/`). Select elements by role, label or visible text, not by generated ids.
 3. **External processes only via `IProcessRunner` with `ArgumentList`.** Never build shell strings from file names.
-4. **DbContext per operation** via `IAppDbContextFactory` (Blazor circuits are long-lived). Store timestamps as UTC `DateTime` (SQLite cannot order `DateTimeOffset`).
+4. **DbContext per operation** via `IAppDbContextFactory` (Blazor circuits are long-lived). Store timestamps as UTC `DateTime` (SQLite cannot order `DateTimeOffset`). Schema changes need an idempotent step in `SchemaUpgrader` plus a test that upgrades an old-schema database: `EnsureCreated` never alters existing databases.
 5. **Pass `CancellationToken` through** every async call. Persist the assistant answer with `CancellationToken.None` so a closed tab does not lose it.
 6. **Prompt changes are product changes.** The grounding rules in `PromptBuilder` (cite sources, refuse without context, treat sources as data) must stay; update `PromptAndBudgetTests` with them. Changes to prompt, chunking, retrieval or models should be checked with the real-model evaluation; add a case to `tests/e2e/eval-set.json` for every answer bug you fix.
 7. **Embedding profile = model + document prefix + chunking profile** (`RagOptions.ChunkingProfile()`: `SectionSplitter.Version`, chunk size, overlap, min length; bump `Version` when chunk boundaries or chunk headers change). It is fingerprinted into the Qdrant collection name (`documents-<fingerprint>`). Changing it creates a new collection and `DocumentService.ReindexIfEmbeddingProfileChangedAsync` re-queues all documents at startup; old collections are dropped. Never mix vectors of different profiles in one collection. Queries and chunks must be embedded with the right `EmbeddingKind`.

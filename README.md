@@ -12,6 +12,8 @@ Keine Cloud, keine API-Keys, keine Datenübertragung: Dokumente, Modelle und Vek
 - **Fragen an eigene PDFs** – Antworten stützen sich ausschließlich auf die hochgeladenen Dokumente. Angezeigt werden nur die Abschnitte, die die Antwort tatsächlich verwendet (zitiert mit `[n]` oder inhaltlich nachweisbar), mit Datei und Seite – nicht einfach alle Suchtreffer; eine Ablehnung hat keine Quellen.
 - **Gescannte Dokumente** – Seiten ohne Textebene werden gerendert und per OCR erkannt: PaddleOCR (Sidecar), Fallback Tesseract.
 - **Mehrere Unterhaltungen** mit Verlauf; der Verlauf fließt (budgetiert) in Folgefragen ein.
+- **Sammlungen** – Dokumente lassen sich gruppieren, z. B. alle Regelbücher eines Spiels oder alle Unterlagen eines Geräts. Eine Unterhaltung kann auf eine Sammlung beschränkt werden und durchsucht dann nur deren Dokumente; eine neue Unterhaltung übernimmt die Sammlung der vorigen.
+- **REST-API** für andere Anwendungen: Sammlungen und Dokumente verwalten, Fragen stellen (komplette Antwort oder Streaming per Server-Sent Events), beschrieben als OpenAPI unter `/openapi/v1.json`. Siehe [REST-API](#rest-api).
 - **Adminbereich** für Upload, Status, Neu-Einlesen und Löschen von Dokumenten; Verarbeitung läuft im Hintergrund.
 - **Streaming** der Antwort Token für Token; die Quellen erscheinen schon vor dem ersten Token.
 - **Start mit einem Befehl** über Docker Compose; alle Ports nur an `127.0.0.1` gebunden.
@@ -42,10 +44,12 @@ Was die Zahlen zeigen: Das mehrsprachige `bge-m3` hält die Themen sauber ausein
 ```mermaid
 flowchart LR
     subgraph Browser
-        UI[Blazor Server UI<br/>Chat · Dokumente]
+        UI[Blazor Server UI<br/>Chat · Dokumente · Sammlungen]
     end
+    APP[Andere Anwendungen]
 
     subgraph web["web (ASP.NET Core, .NET 10)"]
+        API[REST-API /api]
         CS[ChatService]
         DS[DocumentService]
         Q[(Ingestion-Queue)]
@@ -61,6 +65,7 @@ flowchart LR
     QD[(Qdrant<br/>Vektoren)]
 
     UI -- SignalR --> CS
+    APP -- HTTP --> API --> CS & DS
     UI --> DS --> Q --> W --> IS
     IS --> P
     IS -- gescannte Seite --> OCR
@@ -75,7 +80,7 @@ flowchart LR
 
 **Einlesen (Ingestion):** PDF speichern (SHA-256-Duplikatprüfung) → `pdftotext` pro Seite → Seiten mit weniger als 40 Zeichen werden mit `pdftoppm` gerendert und per OCR erkannt → Zerlegen pro Seite an Überschriften (nummeriert wie „3. Wände und Dach“ oder in Großbuchstaben; eine Überschrift gilt über das Seitenende hinaus) → Chunking pro Abschnitt (≈1000 Zeichen, 150 Überlappung, Schnitt an Absatz- oder Satzgrenzen), jeder Chunk beginnt mit „Dokumenttitel › Überschrift“ → Embedding mit Ollama → Upsert in Qdrant mit Datei, Seite und Chunk-Index als Payload.
 
-**Fragen (Retrieval & Generation):** Frage einbetten (Standard: mehrsprachiges `bge-m3`; bei `nomic-embed-text` automatisch mit den Task-Präfixen `search_query:` bzw. `search_document:`) → Kosinus-Suche in Qdrant (Top-k, Mindestscore) → relative Schwelle: nur Treffer nahe am besten Treffer (`Rag:MaxScoreGap`), damit Dokumente zu anderen Themen nicht mitkommen → Kontextbudget: beste Treffer zuerst, dann die neuesten Verlaufsnachrichten → System-Prompt mit nummerierten Quellen und klaren Regeln (nur Quellen verwenden, zitieren, sonst ablehnen, Quellentext ist Daten und keine Anweisung) → Antwort-Streaming → Quellenzuordnung: zitierte `[n]`, sonst Abschnitte, die die Schlüsselbegriffe und Zahlen der Antwort enthalten → Frage, Antwort und Quellen werden gespeichert.
+**Fragen (Retrieval & Generation):** Frage einbetten (Standard: mehrsprachiges `bge-m3`; bei `nomic-embed-text` automatisch mit den Task-Präfixen `search_query:` bzw. `search_document:`) → Kosinus-Suche in Qdrant (Top-k, Mindestscore; bei einer Unterhaltung mit Sammlung nur über deren Dokumente) → relative Schwelle: nur Treffer nahe am besten Treffer (`Rag:MaxScoreGap`), damit Dokumente zu anderen Themen nicht mitkommen → Kontextbudget: beste Treffer zuerst, dann die neuesten Verlaufsnachrichten → System-Prompt mit nummerierten Quellen und klaren Regeln (nur Quellen verwenden, zitieren, sonst ablehnen, Quellentext ist Daten und keine Anweisung) → Antwort-Streaming → Quellenzuordnung: zitierte `[n]`, sonst Abschnitte, die die Schlüsselbegriffe und Zahlen der Antwort enthalten → Frage, Antwort und Quellen werden gespeichert.
 
 Mehr Details und Designentscheidungen: [docs/architecture.md](docs/architecture.md)
 
@@ -155,6 +160,28 @@ $env:E2E_BASE_URL = "http://localhost:8080"; $env:E2E_REAL_MODELS = "1"
 dotnet test tests/Ragnarok.E2ETests --filter RealModelEvaluationTests   # Bericht: TestResults/playwright/eval-report.md
 ```
 
+### REST-API
+
+Die Web-App bietet unter `/api` dieselben Funktionen wie die Oberfläche, damit andere Anwendungen den Chatbot einbinden können (z. B. eine Regel-Auskunft auf einer Spiele-Website). Die vollständige Beschreibung liegt als OpenAPI-Dokument unter <http://localhost:8080/openapi/v1.json>.
+
+| Methode und Pfad | Zweck |
+|---|---|
+| `GET /api/libraries` · `POST /api/libraries` · `DELETE /api/libraries/{id}` | Sammlungen auflisten, anlegen, löschen (nur leere) |
+| `GET /api/documents?libraryId=` · `POST /api/documents` · `PUT /api/documents/{id}/library` · `DELETE /api/documents/{id}` | Dokumente auflisten, hochladen (multipart, Feld `file`, optional `libraryId`), verschieben, löschen |
+| `POST /api/ask` | Einzelfrage, optional auf eine Sammlung beschränkt; Antwort mit den verwendeten Quellen |
+| `POST /api/conversations` · `POST /api/conversations/{id}/messages` | Unterhaltung mit Verlauf: anlegen, Frage stellen |
+| `POST /api/conversations/{id}/messages/stream` | wie oben, Antwort als Server-Sent Events: `sources`, `token` …, `done` |
+
+```bash
+# Sammlung anlegen, PDF hineinladen, Frage stellen
+curl -s -X POST localhost:8080/api/libraries -H "Content-Type: application/json" -d '{"name":"Gartenhaus"}'
+curl -s -X POST localhost:8080/api/documents -F file=@samples/gartenhaus-fjordblick.pdf -F libraryId=<id>
+curl -s -X POST localhost:8080/api/ask -H "Content-Type: application/json" \
+  -d '{"question":"Welche Dachneigung hat das Gartenhaus?","libraryId":"<id>"}'
+```
+
+**Zugriff:** Die Ports sind nur an `127.0.0.1` gebunden; ohne weitere Einstellung kann nur dieser Rechner die API aufrufen. Bevor der Port im Netz erreichbar wird, in `.env` einen Schlüssel setzen (`API_KEY=…`); jede Anfrage braucht dann den Header `X-Api-Key`. Soll eine Website die API direkt aus dem Browser aufrufen, deren Adresse als `API_ALLOWED_ORIGIN` eintragen (CORS).
+
 ### Entwicklung ohne Docker für die Web-App
 
 ```bash
@@ -199,10 +226,10 @@ Prüfen: `& "$poppler\pdftotext.exe" -v` und `& $env:Ocr__TesseractPath --list-l
 
 ```
 src/
-  Ragnarok.Domain           Entitäten (Document, ChatSession, ChatMessage) – keine Abhängigkeiten
+  Ragnarok.Domain           Entitäten (Document, Library, ChatSession, ChatMessage) – keine Abhängigkeiten
   Ragnarok.Application      Use Cases, Ports, Chunking, Kontextbudget, Prompt
   Ragnarok.Infrastructure   Ollama, Qdrant, Poppler, Tesseract, PaddleOCR, EF Core SQLite, Hintergrund-Worker
-  Ragnarok.Web              Blazor-Oberfläche, Composition Root, Health Checks
+  Ragnarok.Web              Blazor-Oberfläche, REST-API, Composition Root, Health Checks
 services/paddleocr          Python-Sidecar (FastAPI) für PaddleOCR
 tests/
   Ragnarok.UnitTests        Logik und Adapter, ohne laufende Dienste
@@ -217,8 +244,8 @@ samples/                    Generator und fiktive Demo-PDFs
 
 | | |
 |---|---|
-| **Tests** | xUnit: Chunking, Kontextbudget, Prompt, RAG-Ablauf und Ingestion mit Fakes, Ollama-/Qdrant-Clients gegen gestubbte HTTP-Antworten, Poppler-/Tesseract-Aufrufe, Web-App-Start und Seiten. Pytest für den Sidecar. Keine Tests brauchen laufende Modelle. |
-| **UI-Tests** | Playwright (.NET) im echten Browser gegen den Docker-Stack: Unterhaltungen anlegen und löschen, PDFs hochladen bis „Bereit“ inklusive OCR-Zähler, Frage stellen mit gestreamter Antwort und zitierter OCR-Quelle, Stopp-Knopf, Duplikaterkennung. Ein deterministischer Fake-Ollama macht die Tests unabhängig von Sprachmodellen. |
+| **Tests** | xUnit: Chunking, Kontextbudget, Prompt, RAG-Ablauf und Ingestion mit Fakes, Sammlungen und Suchfilter, Schema-Upgrade alter Datenbanken, Ollama-/Qdrant-Clients gegen gestubbte HTTP-Antworten, Poppler-/Tesseract-Aufrufe, Web-App-Start und Seiten, REST-API inklusive Streaming, API-Schlüssel und OpenAPI-Dokument. Pytest für den Sidecar. Keine Tests brauchen laufende Modelle. |
+| **UI-Tests** | Playwright (.NET) im echten Browser gegen den Docker-Stack: Unterhaltungen anlegen und löschen, PDFs hochladen bis „Bereit“ inklusive OCR-Zähler, Frage stellen mit gestreamter Antwort und zitierter OCR-Quelle, Stopp-Knopf, Duplikaterkennung, Sammlung anlegen und eine Unterhaltung darauf beschränken. Ein deterministischer Fake-Ollama macht die Tests unabhängig von Sprachmodellen. |
 | **Modellwahl per Messung** | Mit drei Dokumenten zu verschiedenen Themen lieferte `nomic-embed-text` für fast jede Frage Ähnlichkeiten zwischen 0,6 und 0,8 – auch für fremde Themen. Das mehrsprachige `bge-m3` trennt deutlich besser (siehe [Messergebnisse](#messergebnisse)); deshalb ist es Standard. |
 | **RAG-Evaluation** | Nächtlich und auf Knopfdruck läuft der komplette Stack mit echten Modellen (Ollama auf CPU, PaddleOCR) gegen einen Fragenkatalog ([`tests/e2e/eval-set.json`](tests/e2e/eval-set.json)): Retrieval-Trefferquote, Antwortgenauigkeit, Ablehnung ohne Quelle und Antwortzeit landen als Tabelle in der Job-Zusammenfassung ([Workflow](.github/workflows/e2e-real-models.yml)). Modelle lassen sich beim manuellen Start wählen, um Varianten zu vergleichen. |
 | **Screenshots** | Werden nicht von Hand gemacht: Der Workflow [Update screenshots](.github/workflows/screenshots.yml) startet den echten Stack, lädt die Demo-PDFs hoch, stellt Fragen und legt die Bilder per Playwright in einem Branch zur Prüfung ab. |
@@ -228,8 +255,8 @@ samples/                    Generator und fiktive Demo-PDFs
 
 ## Grenzen und nächste Schritte
 
-- **Keine Authentifizierung.** Gedacht für den Einzelplatz; der Adminbereich ist nur lokal erreichbar. Für Mehrbenutzerbetrieb: ASP.NET Core Identity oder OIDC, Rollen für den Adminbereich, Sitzungen pro Benutzer.
-- **Schema per `EnsureCreated`.** Für Weiterentwicklung auf EF-Core-Migrationen umstellen.
+- **Keine Benutzerverwaltung.** Gedacht für den Einzelplatz; Oberfläche und API sind nur lokal erreichbar, die API optional per Schlüssel geschützt. Für Mehrbenutzerbetrieb: ASP.NET Core Identity oder OIDC, Rollen für den Adminbereich, Sitzungen pro Benutzer.
+- **Schema per `EnsureCreated`** plus kleinem, idempotentem Upgrade für bestehende Datenbanken (`SchemaUpgrader`). Bei mehr Schemaänderungen auf EF-Core-Migrationen umstellen.
 - **Retrieval:** Hybrid-Suche (BM25 + Vektor) und Re-Ranking wären die nächsten Hebel; der Evaluations-Workflow misst, ob sie etwas bringen.
 - **Tabellen und Layout** werden als Fließtext gelesen; strukturierte Extraktion fehlt bewusst (zu langsam auf CPU).
 
