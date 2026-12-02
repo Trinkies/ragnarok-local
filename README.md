@@ -16,10 +16,25 @@ Keine Cloud, keine API-Keys, keine Datenübertragung: Dokumente, Modelle und Vek
 - **Streaming** der Antwort Token für Token; die Quellen erscheinen schon vor dem ersten Token.
 - **Start mit einem Befehl** über Docker Compose; alle Ports nur an `127.0.0.1` gebunden.
 
-<!-- Screenshots: nach dem ersten Start aufnehmen und unter docs/screenshots/ ablegen.
+<!-- Screenshots werden vom Workflow "Update screenshots" erzeugt (Playwright gegen den echten Stack).
 ![Chat mit Quellenangaben](docs/screenshots/chat.png)
 ![Dokumentverwaltung](docs/screenshots/documents.png)
 -->
+
+## Messergebnisse
+
+Gemessen mit dem [Evaluations-Workflow](.github/workflows/e2e-real-models.yml): kompletter Stack mit echten Modellen auf einem GitHub-Runner ohne GPU, 14 Fragen zu drei fiktiven Demo-Dokumenten aus zwei Themen (Kaffeevollautomat inkl. gescanntem Wartungsprotokoll, Gartenhaus), [Fragenkatalog](tests/e2e/eval-set.json). Chat-Modell jeweils `llama3.2`.
+
+| | `nomic-embed-text` | **`bge-m3`** (Standard) |
+|---|---|---|
+| Richtige Quelle zitiert (bei Ablehnung: keine) | 13/14 | **13/14** |
+| Richtige Antwort | 11/14 | **11/14** |
+| Kein Abschnitt aus dem falschen Thema durchsucht | 8/13 | **12/13** |
+| Abschnitte aus dem falschen Thema | 11 von 60 | **1 von 36** |
+| Durchsuchte Abschnitte pro Frage | 4,7 | **2,6** |
+| Mittlere Antwortzeit (CPU) | 26 s | **17 s** |
+
+Was die Zahlen zeigen: Das mehrsprachige `bge-m3` hält die Themen sauber auseinander und schickt dem Modell weniger, dafür passenderen Kontext. Die verbleibenden Fehler (eine Garantieangabe aus dem falschen Dokument, eine nicht gefundene Seite, die das Modell mit einem erfundenen Wert füllt) liegen am Zerschneiden der Seiten – nächster Schritt: Abschnitte an Überschriften. Die Evaluation läuft jede Nacht und bei jeder Änderung an Prompt, Retrieval oder Fragenkatalog.
 
 ## Architektur
 
@@ -158,8 +173,9 @@ samples/                    Generator und fiktive Demo-PDFs
 |---|---|
 | **Tests** | xUnit: Chunking, Kontextbudget, Prompt, RAG-Ablauf und Ingestion mit Fakes, Ollama-/Qdrant-Clients gegen gestubbte HTTP-Antworten, Poppler-/Tesseract-Aufrufe, Web-App-Start und Seiten. Pytest für den Sidecar. Keine Tests brauchen laufende Modelle. |
 | **UI-Tests** | Playwright (.NET) im echten Browser gegen den Docker-Stack: Unterhaltungen anlegen und löschen, PDFs hochladen bis „Bereit“ inklusive OCR-Zähler, Frage stellen mit gestreamter Antwort und zitierter OCR-Quelle, Stopp-Knopf, Duplikaterkennung. Ein deterministischer Fake-Ollama macht die Tests unabhängig von Sprachmodellen. |
-| **Modellwahl per Messung** | Mit drei Dokumenten zu verschiedenen Themen lieferte `nomic-embed-text` für fast jede Frage Ähnlichkeiten zwischen 0,6 und 0,8 – auch für fremde Themen. Das mehrsprachige `bge-m3` trennt deutlich besser: Themenreinheit 9/10 statt 6/10, im Schnitt 2,5 statt 4,4 durchsuchte Abschnitte, Antwortzeit auf dem CPU-Runner 9 s statt 102 s (weniger Kontext). Deshalb ist `bge-m3` Standard. |
+| **Modellwahl per Messung** | Mit drei Dokumenten zu verschiedenen Themen lieferte `nomic-embed-text` für fast jede Frage Ähnlichkeiten zwischen 0,6 und 0,8 – auch für fremde Themen. Das mehrsprachige `bge-m3` trennt deutlich besser (siehe [Messergebnisse](#messergebnisse)); deshalb ist es Standard. |
 | **RAG-Evaluation** | Nächtlich und auf Knopfdruck läuft der komplette Stack mit echten Modellen (Ollama auf CPU, PaddleOCR) gegen einen Fragenkatalog ([`tests/e2e/eval-set.json`](tests/e2e/eval-set.json)): Retrieval-Trefferquote, Antwortgenauigkeit, Ablehnung ohne Quelle und Antwortzeit landen als Tabelle in der Job-Zusammenfassung ([Workflow](.github/workflows/e2e-real-models.yml)). Modelle lassen sich beim manuellen Start wählen, um Varianten zu vergleichen. |
+| **Screenshots** | Werden nicht von Hand gemacht: Der Workflow [Update screenshots](.github/workflows/screenshots.yml) startet den echten Stack, lädt die Demo-PDFs hoch, stellt Fragen und legt die Bilder per Playwright in einem Branch zur Prüfung ab. |
 | **CI** | GitHub Actions: Build mit *Warnings as Errors*, `dotnet format`-Prüfung, Tests mit Coverage, Sidecar-Tests, Hook-Tests, Gitleaks, Docker-Build mit Smoke-Test, Playwright-UI-Tests mit Traces als Artefakt. |
 | **KI-gestützte Entwicklung** | [`CLAUDE.md`](CLAUDE.md) beschreibt Architekturregeln für Claude Code. [Hooks](.claude/settings.json) setzen sie mechanisch durch: Schreibschutz für Secrets und Credential-Muster, kein Force-Push/Push auf `main`/`--no-verify`, automatisches Formatieren, Build und Tests vor dem Abschluss. Optional reviewt Claude Code Pull Requests headless ([`claude-review.yml`](.github/workflows/claude-review.yml)). |
 | **Sicherheit** | Alles lokal; Ports nur auf `127.0.0.1`. Externe Tools werden ohne Shell mit `ArgumentList` aufgerufen. Gespeicherte Dateien bekommen generierte Namen; Pfade werden gegen Traversal geprüft. Prompt behandelt Dokumenttext als Daten (Schutz gegen Prompt Injection aus PDFs). |
