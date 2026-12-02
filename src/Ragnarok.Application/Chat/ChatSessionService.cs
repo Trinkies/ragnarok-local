@@ -5,7 +5,8 @@ using Ragnarok.Domain;
 
 namespace Ragnarok.Application.Chat;
 
-public sealed record ChatSessionDto(Guid Id, string Title, DateTime UpdatedAtUtc, Guid? LibraryId = null);
+public sealed record ChatSessionDto(
+    Guid Id, string Title, DateTime UpdatedAtUtc, Guid? LibraryId = null, SearchMode SearchMode = SearchMode.Hybrid);
 
 public sealed record ChatMessageDto(Guid Id, ChatRole Role, string Content, IReadOnlyList<SourceRef> Sources, DateTime CreatedAtUtc);
 
@@ -18,14 +19,17 @@ public sealed class ChatSessionService(IAppDbContextFactory dbFactory, TimeProvi
         return await db.ChatSessions
             .AsNoTracking()
             .OrderByDescending(s => s.UpdatedAtUtc)
-            .Select(s => new ChatSessionDto(s.Id, s.Title, s.UpdatedAtUtc, s.LibraryId))
+            .Select(s => new ChatSessionDto(s.Id, s.Title, s.UpdatedAtUtc, s.LibraryId, s.SearchMode))
             .ToListAsync(ct);
     }
 
-    public Task<Guid> CreateAsync(CancellationToken ct) => CreateAsync(libraryId: null, ct);
+    public Task<Guid> CreateAsync(CancellationToken ct) => CreateAsync(libraryId: null, SearchMode.Hybrid, ct);
+
+    public Task<Guid> CreateAsync(Guid? libraryId, CancellationToken ct) => CreateAsync(libraryId, SearchMode.Hybrid, ct);
 
     /// <param name="libraryId">Limits the conversation to one library; null searches all documents.</param>
-    public async Task<Guid> CreateAsync(Guid? libraryId, CancellationToken ct)
+    /// <param name="searchMode">How the conversation searches.</param>
+    public async Task<Guid> CreateAsync(Guid? libraryId, SearchMode searchMode, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateAsync(ct);
         if (libraryId is not null && !await db.Libraries.AnyAsync(l => l.Id == libraryId, ct))
@@ -34,7 +38,7 @@ public sealed class ChatSessionService(IAppDbContextFactory dbFactory, TimeProvi
         }
 
         var now = clock.GetUtcNow().UtcDateTime;
-        var session = new ChatSession { CreatedAtUtc = now, UpdatedAtUtc = now, LibraryId = libraryId };
+        var session = new ChatSession { CreatedAtUtc = now, UpdatedAtUtc = now, LibraryId = libraryId, SearchMode = searchMode };
         db.ChatSessions.Add(session);
         await db.SaveChangesAsync(ct);
         return session.Id;
@@ -55,13 +59,27 @@ public sealed class ChatSessionService(IAppDbContextFactory dbFactory, TimeProvi
         return true;
     }
 
+    public async Task<bool> SetSearchModeAsync(Guid sessionId, SearchMode searchMode, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateAsync(ct);
+        var session = await db.ChatSessions.SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+        if (session is null)
+        {
+            return false;
+        }
+
+        session.SearchMode = searchMode;
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
     public async Task<ChatSessionDto?> GetAsync(Guid sessionId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateAsync(ct);
         return await db.ChatSessions
             .AsNoTracking()
             .Where(s => s.Id == sessionId)
-            .Select(s => new ChatSessionDto(s.Id, s.Title, s.UpdatedAtUtc, s.LibraryId))
+            .Select(s => new ChatSessionDto(s.Id, s.Title, s.UpdatedAtUtc, s.LibraryId, s.SearchMode))
             .SingleOrDefaultAsync(ct);
     }
 

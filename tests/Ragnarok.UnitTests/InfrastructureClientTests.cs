@@ -121,7 +121,42 @@ public class QdrantVectorStoreTests
         Assert.Equal("/collections/documents/points/search", handler.Requests[0].Path);
         Assert.Contains("\"score_threshold\":0.4", handler.Requests[0].Body, StringComparison.Ordinal);
         Assert.Contains("\"limit\":3", handler.Requests[0].Body, StringComparison.Ordinal);
+        Assert.Contains("\"vector\":{\"name\":\"dense\",\"vector\":[0.1]}", handler.Requests[0].Body, StringComparison.Ordinal);
         Assert.DoesNotContain("filter", handler.Requests[0].Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SearchKeywordsAsync_SendsNamedSparseVectorWithoutThreshold()
+    {
+        var handler = new StubHttpHandler(_ => StubHttpHandler.Json("""{"result":[]}"""));
+
+        await CreateStore(handler).SearchKeywordsAsync(new SparseVector([3u, 7u], [1f, 0.5f]), 4, null, CancellationToken.None);
+
+        var body = handler.Requests[0].Body;
+        Assert.Contains("\"vector\":{\"name\":\"keywords\",\"vector\":{\"indices\":[3,7],\"values\":[1,0.5]}}", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("score_threshold", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SearchKeywordsAsync_EmptyQuery_ReturnsEmptyWithoutRequest()
+    {
+        var handler = new StubHttpHandler(_ => throw new InvalidOperationException("must not be called"));
+
+        var hits = await CreateStore(handler).SearchKeywordsAsync(new SparseVector([], []), 4, null, CancellationToken.None);
+
+        Assert.Empty(hits);
+    }
+
+    [Fact]
+    public async Task UpsertAsync_SendsDenseAndKeywordVectors()
+    {
+        var handler = new StubHttpHandler(_ => StubHttpHandler.Json("""{"result":{}}"""));
+        var record = new VectorRecord(
+            Guid.NewGuid(), [0.5f], new ChunkPayload(Guid.NewGuid(), "a.pdf", 1, 0, "Text", false), new SparseVector([9u], [1.2f]));
+
+        await CreateStore(handler).UpsertAsync([record], CancellationToken.None);
+
+        Assert.Contains("\"vector\":{\"dense\":[0.5],\"keywords\":{\"indices\":[9],\"values\":[1.2]}}", handler.Requests[0].Body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -170,8 +205,8 @@ public class QdrantVectorStoreTests
         await CreateStore(handler).EnsureCollectionAsync(768, CancellationToken.None);
 
         Assert.Equal(3, handler.Requests.Count);
-        Assert.Contains("\"size\":768", handler.Requests[1].Body, StringComparison.Ordinal);
-        Assert.Contains("\"distance\":\"Cosine\"", handler.Requests[1].Body, StringComparison.Ordinal);
+        Assert.Contains("\"vectors\":{\"dense\":{\"size\":768,\"distance\":\"Cosine\"}}", handler.Requests[1].Body, StringComparison.Ordinal);
+        Assert.Contains("\"sparse_vectors\":{\"keywords\":{\"modifier\":\"idf\"}}", handler.Requests[1].Body, StringComparison.Ordinal);
         Assert.Contains("document_id", handler.Requests[2].Body, StringComparison.Ordinal);
     }
 
@@ -179,7 +214,7 @@ public class QdrantVectorStoreTests
     public async Task EnsureCollectionAsync_DimensionMismatch_Throws()
     {
         var handler = new StubHttpHandler(_ =>
-            StubHttpHandler.Json("""{"result":{"config":{"params":{"vectors":{"size":384,"distance":"Cosine"}}}}}"""));
+            StubHttpHandler.Json("""{"result":{"config":{"params":{"vectors":{"dense":{"size":384,"distance":"Cosine"}}}}}}"""));
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(
             () => CreateStore(handler).EnsureCollectionAsync(768, CancellationToken.None));

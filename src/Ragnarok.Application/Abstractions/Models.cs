@@ -18,7 +18,14 @@ public sealed record ChunkPayload(
     string Text,
     bool IsOcr);
 
-public sealed record VectorRecord(Guid Id, float[] Vector, ChunkPayload Payload);
+/// <summary>A chunk to store: dense embedding for the semantic search, sparse keyword vector for the lexical one.</summary>
+public sealed record VectorRecord(Guid Id, float[] Vector, ChunkPayload Payload, SparseVector? Keywords = null);
+
+/// <summary>Sparse vector: term hashes (sorted, distinct) and their weights.</summary>
+public sealed record SparseVector(IReadOnlyList<uint> Indices, IReadOnlyList<float> Values)
+{
+    public bool IsEmpty => Indices.Count == 0;
+}
 
 public sealed record SearchHit(ChunkPayload Payload, float Score);
 

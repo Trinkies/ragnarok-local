@@ -12,13 +12,14 @@ namespace Ragnarok.Web.Api;
 
 public sealed record CreateLibraryRequest(string Name);
 
-public sealed record CreateConversationRequest(Guid? LibraryId);
+/// <summary>Starts a conversation. SearchMode: Hybrid (default), Semantic or Keyword.</summary>
+public sealed record CreateConversationRequest(Guid? LibraryId, SearchMode? SearchMode = null);
 
 public sealed record AssignLibraryRequest(Guid? LibraryId);
 
-public sealed record ConversationResponse(Guid Id, Guid? LibraryId);
+public sealed record ConversationResponse(Guid Id, Guid? LibraryId, SearchMode SearchMode);
 
-public sealed record AskRequest(string Question, Guid? LibraryId = null);
+public sealed record AskRequest(string Question, Guid? LibraryId = null, SearchMode? SearchMode = null);
 
 /// <summary>A complete answer. <see cref="Sources"/> holds only the sources the answer actually used.</summary>
 public sealed record AnswerResponse(Guid ConversationId, Guid MessageId, string Answer, IReadOnlyList<SourceRef> Sources);
@@ -129,8 +130,9 @@ public static class ApiEndpoints
             return TypedResults.BadRequest("Unknown library.");
         }
 
-        var id = await sessions.CreateAsync(request.LibraryId, ct);
-        return TypedResults.Created($"/api/conversations/{id}", new ConversationResponse(id, request.LibraryId));
+        var mode = request.SearchMode ?? SearchMode.Hybrid;
+        var id = await sessions.CreateAsync(request.LibraryId, mode, ct);
+        return TypedResults.Created($"/api/conversations/{id}", new ConversationResponse(id, request.LibraryId, mode));
     }
 
     private static async Task<Results<Ok<IReadOnlyList<ChatMessageDto>>, NotFound>> GetMessagesAsync(
@@ -173,7 +175,7 @@ public static class ApiEndpoints
             return TypedResults.BadRequest("Unknown library.");
         }
 
-        var id = await sessions.CreateAsync(request.LibraryId, ct);
+        var id = await sessions.CreateAsync(request.LibraryId, request.SearchMode ?? SearchMode.Hybrid, ct);
         return TypedResults.Ok(await CollectAnswerAsync(chat, id, request.Question, ct));
     }
 

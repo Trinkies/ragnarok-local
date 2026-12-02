@@ -33,9 +33,9 @@
 
   <section class="conversation">
     <h1 class="visually-hidden">Chat</h1>
-    @if (_libraries.Count > 0)
-    {
-      <div class="scope">
+    <div class="scope">
+      @if (_libraries.Count > 0)
+      {
         <label>
           Durchsucht
           <select value="@_libraryId" @onchange="ChangeScopeAsync" disabled="@_busy">
@@ -46,8 +46,16 @@
             }
           </select>
         </label>
-      </div>
-    }
+      }
+      <label title="Kombiniert: nach Bedeutung, exakte Begriffe rücken nach vorn. Stichwörter: nur exakte Begriffe, z. B. Kartennamen.">
+        Suche
+        <select value="@_searchMode" @onchange="ChangeSearchModeAsync" disabled="@_busy">
+          <option value="@SearchMode.Hybrid">kombiniert</option>
+          <option value="@SearchMode.Semantic">nach Bedeutung</option>
+          <option value="@SearchMode.Keyword">nach Stichwörtern</option>
+        </select>
+      </label>
+    </div>
     <div class="messages">
       @if (_messages.Count == 0 && !_busy)
       {
@@ -101,6 +109,8 @@
   private IReadOnlyList<LibraryDto> _libraries = [];
   /// <summary>Library of the current (or next new) conversation as select value; "" = all documents.</summary>
   private string _libraryId = string.Empty;
+  /// <summary>Search mode of the current (or next new) conversation.</summary>
+  private SearchMode _searchMode = SearchMode.Hybrid;
   private List<ChatMessageDto> _messages = [];
   private readonly System.Text.StringBuilder _streamingAnswer = new();
   private IReadOnlyList<SourceRef> _streamingSources = [];
@@ -139,12 +149,13 @@
     _messages = (await Sessions.GetMessagesAsync(SessionId.Value, CancellationToken.None)).ToList();
     var session = await Sessions.GetAsync(SessionId.Value, CancellationToken.None);
     _libraryId = session?.LibraryId?.ToString() ?? string.Empty;
+    _searchMode = session?.SearchMode ?? SearchMode.Hybrid;
   }
 
   /// <summary>A new conversation keeps the current library, e.g. the game on the table.</summary>
   private async Task NewSessionAsync()
   {
-    var id = await Sessions.CreateAsync(ParseLibraryId(_libraryId), CancellationToken.None);
+    var id = await Sessions.CreateAsync(ParseLibraryId(_libraryId), _searchMode, CancellationToken.None);
     Navigation.NavigateTo($"chat/{id}");
   }
 
@@ -184,7 +195,7 @@
     _streamingSources = [];
     _cts = new CancellationTokenSource();
 
-    var sessionId = SessionId ?? await Sessions.CreateAsync(ParseLibraryId(_libraryId), CancellationToken.None);
+    var sessionId = SessionId ?? await Sessions.CreateAsync(ParseLibraryId(_libraryId), _searchMode, CancellationToken.None);
     _messages.Add(new ChatMessageDto(Guid.NewGuid(), ChatRole.User, question, [], DateTime.UtcNow));
 
     var lastRender = System.Diagnostics.Stopwatch.StartNew();
@@ -244,6 +255,15 @@
     {
       await Sessions.SetLibraryAsync(sessionId, ParseLibraryId(_libraryId), CancellationToken.None);
       _sessions = await Sessions.ListAsync(CancellationToken.None);
+    }
+  }
+
+  private async Task ChangeSearchModeAsync(ChangeEventArgs e)
+  {
+    _searchMode = Enum.TryParse<SearchMode>(e.Value as string, out var mode) ? mode : SearchMode.Hybrid;
+    if (SessionId is { } sessionId)
+    {
+      await Sessions.SetSearchModeAsync(sessionId, _searchMode, CancellationToken.None);
     }
   }
 
