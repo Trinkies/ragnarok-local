@@ -78,9 +78,18 @@ public sealed class QdrantVectorStore(
         response.EnsureSuccessStatusCode();
     }
 
-    public async Task<IReadOnlyList<SearchHit>> SearchAsync(float[] queryVector, int topK, float minScore, CancellationToken ct)
+    public async Task<IReadOnlyList<SearchHit>> SearchAsync(
+        float[] queryVector, int topK, float minScore, IReadOnlyCollection<Guid>? documentIds, CancellationToken ct)
     {
-        var body = new SearchRequest(queryVector, topK, WithPayload: true, ScoreThreshold: minScore);
+        if (documentIds is { Count: 0 })
+        {
+            return []; // an empty library has nothing to find
+        }
+
+        var filter = documentIds is null
+            ? null
+            : new SearchFilter([new FieldCondition("document_id", new MatchAny(documentIds.Select(id => id.ToString()).ToList()))]);
+        var body = new SearchRequest(queryVector, topK, WithPayload: true, ScoreThreshold: minScore, Filter: filter);
         using var response = await http.PostAsJsonAsync($"collections/{_collection}/points/search", body, QdrantJson.Options, ct);
 
         if (response.StatusCode == HttpStatusCode.NotFound)
@@ -189,7 +198,15 @@ public sealed class QdrantVectorStore(
         float[] Vector,
         int Limit,
         [property: JsonPropertyName("with_payload")] bool WithPayload,
-        [property: JsonPropertyName("score_threshold")] float ScoreThreshold);
+        [property: JsonPropertyName("score_threshold")] float ScoreThreshold,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SearchFilter? Filter = null);
+
+    /// <summary>Qdrant payload filter; uses the keyword index on <c>document_id</c>.</summary>
+    internal sealed record SearchFilter(IReadOnlyList<FieldCondition> Must);
+
+    internal sealed record FieldCondition(string Key, MatchAny Match);
+
+    internal sealed record MatchAny(IReadOnlyList<string> Any);
 
     internal sealed record SearchResponse(IReadOnlyList<ScoredPointDto>? Result);
 

@@ -14,6 +14,9 @@ public sealed class Document
 
     public long SizeBytes { get; set; }
 
+    /// <summary>The library ("Sammlung") the document belongs to; null if it belongs to none.</summary>
+    public Guid? LibraryId { get; set; }
+
     public DocumentStatus Status { get; set; } = DocumentStatus.Queued;
 
     public int PageCount { get; set; }

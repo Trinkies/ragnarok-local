@@ -40,10 +40,11 @@ public sealed class UiTests(BrowserFixture fixture)
 
             var manual = DocumentRow(page, Manual);
             var scan = DocumentRow(page, Scan);
-            await Expect(manual.Locator("td").Nth(2)).ToHaveTextAsync("4");   // pages
-            await Expect(manual.Locator("td").Nth(3)).ToHaveTextAsync("0");   // via OCR
-            await Expect(scan.Locator("td").Nth(2)).ToHaveTextAsync("2");
-            await Expect(scan.Locator("td").Nth(3)).ToHaveTextAsync("2");     // both pages needed OCR
+            // Columns: file, library, status, pages, via OCR, …
+            await Expect(manual.Locator("td").Nth(3)).ToHaveTextAsync("4");   // pages
+            await Expect(manual.Locator("td").Nth(4)).ToHaveTextAsync("0");   // via OCR
+            await Expect(scan.Locator("td").Nth(3)).ToHaveTextAsync("2");
+            await Expect(scan.Locator("td").Nth(4)).ToHaveTextAsync("2");     // both pages needed OCR
 
             // "wird verarbeitet" notices disappear once everything is processed.
             await Expect(page.Locator(".alert").Filter(new() { HasText = "wird verarbeitet" })).ToHaveCountAsync(0);
@@ -98,6 +99,45 @@ public sealed class UiTests(BrowserFixture fixture)
         finally
         {
             await BrowserFixture.CloseAsync(page, nameof(Ask_QuestionAnsweredOnlyInScan_StreamsAnswerWithCitedOcrSource));
+        }
+    }
+
+    [E2EFact]
+    public async Task Library_LimitsConversationToItsDocuments()
+    {
+        var page = await fixture.NewPageAsync(nameof(Library_LimitsConversationToItsDocuments));
+        try
+        {
+            await EnsureSamplesIngestedAsync(page, Manual, Scan, Garden);
+            var name = "Gartenhaus " + Guid.NewGuid().ToString("N")[..6];
+
+            await page.GetByLabel("Name der neuen Sammlung").FillAsync(name);
+            await page.GetByRole(AriaRole.Button, new() { Name = "Sammlung anlegen" }).ClickAsync();
+            var library = page.Locator(".library-list li").Filter(new() { HasText = name });
+            await Expect(library).ToContainTextAsync("0 Dokumente");
+            await page.GetByLabel($"Sammlung für {Garden}").SelectOptionAsync(new SelectOptionValue { Label = name });
+            await Expect(library).ToContainTextAsync("1 Dokument");
+
+            await OpenNewConversationAsync(page);
+            await page.GetByLabel("Durchsucht").SelectOptionAsync(new SelectOptionValue { Label = $"{name} (1)" });
+            await Expect(page.Locator(".sessions li.active")).ToContainTextAsync(name);
+
+            // Words of the question also occur in the manual ("dick", "muss"); only the garden house may answer.
+            await AskAsync(page, "Wie dick muss die Betonplatte für das Gartenhaus sein?");
+            await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Senden" })).ToBeVisibleAsync(new() { Timeout = 60_000 });
+            var answer = page.Locator("article.message.assistant").Last;
+            await Expect(answer.Locator("details.sources")).ToContainTextAsync(Garden);
+            await Expect(answer).Not.ToContainTextAsync(Manual);
+            await Expect(answer).Not.ToContainTextAsync(Scan);
+
+            // The scope survives a reload.
+            await page.ReloadAsync();
+            await Expect(page.Locator(".shell[data-interactive=true]")).ToBeAttachedAsync();
+            await Expect(page.GetByLabel("Durchsucht").Locator("option:checked")).ToHaveTextAsync($"{name} (1)");
+        }
+        finally
+        {
+            await BrowserFixture.CloseAsync(page, nameof(Library_LimitsConversationToItsDocuments));
         }
     }
 

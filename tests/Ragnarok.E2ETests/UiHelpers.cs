@@ -39,6 +39,14 @@ internal static partial class UiHelpers
         await Expect(page).Not.ToHaveURLAsync(before);
         await Expect(page).ToHaveURLAsync(SessionUrl());
         await Expect(page.Locator(".shell[data-interactive=true]")).ToBeAttachedAsync();
+
+        // A new conversation keeps the library of the previous one; tests start from "all documents".
+        var scope = page.GetByLabel("Durchsucht");
+        if (await scope.CountAsync() > 0)
+        {
+            await scope.SelectOptionAsync(new SelectOptionValue { Label = "alle Dokumente" });
+            await Expect(page.Locator(".sessions li.active .session-library")).ToHaveCountAsync(0);
+        }
     }
 
     internal static async Task AskAsync(IPage page, string question)

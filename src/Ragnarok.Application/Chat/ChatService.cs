@@ -50,9 +50,9 @@ public sealed class ChatService(
         ArgumentException.ThrowIfNullOrWhiteSpace(question);
         question = question.Trim();
 
-        var history = await SaveQuestionAndLoadHistoryAsync(sessionId, question, ct);
+        var (history, scope) = await SaveQuestionAndLoadHistoryAsync(sessionId, question, ct);
 
-        var hits = await RetrieveAsync(question, ct);
+        var hits = await RetrieveAsync(question, scope, ct);
         var contextHits = ContextBudget.SelectHits(hits, _options.MaxContextChars * 2 / 3);
         var sources = contextHits
             .Select((h, i) => new SourceRef(
@@ -83,12 +83,18 @@ public sealed class ChatService(
         yield return new AnswerCompleted(messageId, attributed);
     }
 
-    private async Task<IReadOnlyList<SearchHit>> RetrieveAsync(string question, CancellationToken ct)
+    /// <param name="scope">Documents of the conversation's library; null searches all documents.</param>
+    private async Task<IReadOnlyList<SearchHit>> RetrieveAsync(string question, IReadOnlyCollection<Guid>? scope, CancellationToken ct)
     {
+        if (scope is { Count: 0 })
+        {
+            return []; // library without documents: the prompt makes the model decline
+        }
+
         try
         {
             var vector = await embeddings.EmbedAsync(question, EmbeddingKind.Query, ct);
-            var hits = await vectorStore.SearchAsync(vector, _options.TopK, _options.MinScore, ct);
+            var hits = await vectorStore.SearchAsync(vector, _options.TopK, _options.MinScore, scope, ct);
             return RelevanceFilter.Apply(hits, _options.MaxScoreGap);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -100,7 +106,7 @@ public sealed class ChatService(
         }
     }
 
-    private async Task<IReadOnlyList<PromptMessage>> SaveQuestionAndLoadHistoryAsync(
+    private async Task<(IReadOnlyList<PromptMessage> History, IReadOnlyCollection<Guid>? Scope)> SaveQuestionAndLoadHistoryAsync(
         Guid sessionId, string question, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateAsync(ct);
@@ -132,9 +138,16 @@ public sealed class ChatService(
         });
         await db.SaveChangesAsync(ct);
 
-        return history
+        IReadOnlyCollection<Guid>? scope = null;
+        if (session.LibraryId is { } libraryId)
+        {
+            scope = await db.Documents.AsNoTracking().Where(d => d.LibraryId == libraryId).Select(d => d.Id).ToListAsync(ct);
+        }
+
+        var prompt = history
             .Select(m => m.Role == ChatRole.User ? PromptMessage.User(m.Content) : PromptMessage.Assistant(m.Content))
             .ToList();
+        return (prompt, scope);
     }
 
     private async Task<Guid> SaveAnswerAsync(Guid sessionId, string answer, IReadOnlyList<SourceRef> sources)

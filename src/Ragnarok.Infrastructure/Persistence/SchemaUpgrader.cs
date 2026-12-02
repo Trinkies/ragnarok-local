@@ -1,0 +1,50 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace Ragnarok.Infrastructure.Persistence;
+
+/// <summary>
+/// Brings databases created by earlier versions up to date. <c>EnsureCreated</c> only creates a schema
+/// for a new database and never changes an existing one, so additions are applied here, idempotently.
+/// Every step checks first, so it is safe on new and on already upgraded databases.
+/// </summary>
+public static class SchemaUpgrader
+{
+    public static async Task UpgradeAsync(AppDbContext db, CancellationToken ct)
+    {
+        // Version 2: libraries ("Sammlungen").
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            CREATE TABLE IF NOT EXISTS "Libraries" (
+                "Id" TEXT NOT NULL CONSTRAINT "PK_Libraries" PRIMARY KEY,
+                "Name" TEXT NOT NULL,
+                "CreatedAtUtc" TEXT NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_Libraries_Name" ON "Libraries" ("Name");
+            """,
+            ct);
+
+        await AddLibraryColumnAsync(db, "Documents", ct);
+        await AddLibraryColumnAsync(db, "ChatSessions", ct);
+    }
+
+    private static async Task AddLibraryColumnAsync(AppDbContext db, string table, CancellationToken ct)
+    {
+        var exists = await db.Database
+            .SqlQuery<int>($"SELECT COUNT(*) AS \"Value\" FROM pragma_table_info({table}) WHERE name = 'LibraryId'")
+            .SingleAsync(ct);
+        if (exists > 0)
+        {
+            return;
+        }
+
+        // Table names come from the fixed list above, never from input.
+#pragma warning disable EF1002 // Identifiers cannot be passed as SQL parameters.
+        await db.Database.ExecuteSqlRawAsync(
+            $"""
+            ALTER TABLE "{table}" ADD COLUMN "LibraryId" TEXT NULL REFERENCES "Libraries" ("Id") ON DELETE SET NULL;
+            CREATE INDEX IF NOT EXISTS "IX_{table}_LibraryId" ON "{table}" ("LibraryId");
+            """,
+            ct);
+#pragma warning restore EF1002
+    }
+}

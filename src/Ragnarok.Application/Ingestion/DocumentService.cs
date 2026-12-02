@@ -15,13 +15,15 @@ public sealed record DocumentDto(
     int ChunkCount,
     string? Error,
     DateTime UploadedAtUtc,
-    DateTime? ProcessedAtUtc);
+    DateTime? ProcessedAtUtc,
+    Guid? LibraryId = null);
 
 public enum UploadOutcome
 {
     Queued,
     Duplicate,
     NotAPdf,
+    UnknownLibrary,
 }
 
 public sealed record UploadResult(UploadOutcome Outcome, Guid? DocumentId, string Message);
@@ -36,19 +38,27 @@ public sealed class DocumentService(
 {
     private static readonly byte[] PdfMagic = "%PDF-"u8.ToArray();
 
-    public async Task<IReadOnlyList<DocumentDto>> ListAsync(CancellationToken ct)
+    public Task<IReadOnlyList<DocumentDto>> ListAsync(CancellationToken ct) => ListAsync(libraryId: null, ct);
+
+    /// <param name="libraryId">Only documents of this library; null lists all.</param>
+    public async Task<IReadOnlyList<DocumentDto>> ListAsync(Guid? libraryId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateAsync(ct);
         return await db.Documents
             .AsNoTracking()
+            .Where(d => libraryId == null || d.LibraryId == libraryId)
             .OrderByDescending(d => d.UploadedAtUtc)
             .Select(d => new DocumentDto(
                 d.Id, d.FileName, d.SizeBytes, d.Status, d.PageCount, d.OcrPageCount,
-                d.ChunkCount, d.Error, d.UploadedAtUtc, d.ProcessedAtUtc))
+                d.ChunkCount, d.Error, d.UploadedAtUtc, d.ProcessedAtUtc, d.LibraryId))
             .ToListAsync(ct);
     }
 
-    public async Task<UploadResult> UploadAsync(string fileName, Stream content, CancellationToken ct)
+    public Task<UploadResult> UploadAsync(string fileName, Stream content, CancellationToken ct) =>
+        UploadAsync(fileName, content, libraryId: null, ct);
+
+    /// <param name="libraryId">Library to put the new document in; null for none.</param>
+    public async Task<UploadResult> UploadAsync(string fileName, Stream content, Guid? libraryId, CancellationToken ct)
     {
         var safeName = Path.GetFileName(fileName);
         if (!await LooksLikePdfAsync(content, ct))
@@ -56,9 +66,14 @@ public sealed class DocumentService(
             return new UploadResult(UploadOutcome.NotAPdf, null, $"{safeName} ist keine PDF-Datei.");
         }
 
+        await using var db = await dbFactory.CreateAsync(ct);
+        if (libraryId is not null && !await db.Libraries.AnyAsync(l => l.Id == libraryId, ct))
+        {
+            return new UploadResult(UploadOutcome.UnknownLibrary, null, "Die gewählte Sammlung gibt es nicht.");
+        }
+
         var stored = await fileStore.SaveAsync(safeName, content, ct);
 
-        await using var db = await dbFactory.CreateAsync(ct);
         var duplicate = await db.Documents.AsNoTracking().FirstOrDefaultAsync(d => d.Sha256 == stored.Sha256, ct);
         if (duplicate is not null)
         {
@@ -72,6 +87,7 @@ public sealed class DocumentService(
             StoragePath = stored.StoragePath,
             Sha256 = stored.Sha256,
             SizeBytes = stored.SizeBytes,
+            LibraryId = libraryId,
         };
         db.Documents.Add(document);
         await db.SaveChangesAsync(ct);
@@ -93,6 +109,24 @@ public sealed class DocumentService(
         document.Error = null;
         await db.SaveChangesAsync(ct);
         await queue.EnqueueAsync(documentId, ct);
+    }
+
+    /// <summary>
+    /// Moves a document into a library (or out of all with null). Only the database changes:
+    /// the search filters by the library's document ids, so no re-embedding is needed.
+    /// </summary>
+    public async Task<bool> AssignLibraryAsync(Guid documentId, Guid? libraryId, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateAsync(ct);
+        var document = await db.Documents.SingleOrDefaultAsync(d => d.Id == documentId, ct);
+        if (document is null || (libraryId is not null && !await db.Libraries.AnyAsync(l => l.Id == libraryId, ct)))
+        {
+            return false;
+        }
+
+        document.LibraryId = libraryId;
+        await db.SaveChangesAsync(ct);
+        return true;
     }
 
     public async Task DeleteAsync(Guid documentId, CancellationToken ct)

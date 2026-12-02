@@ -32,7 +32,12 @@ public interface IVectorStore
 
     Task UpsertAsync(IReadOnlyList<VectorRecord> records, CancellationToken ct);
 
-    Task<IReadOnlyList<SearchHit>> SearchAsync(float[] queryVector, int topK, float minScore, CancellationToken ct);
+    /// <summary>
+    /// Returns the most similar chunks. <paramref name="documentIds"/> restricts the search to these
+    /// documents (a library); null searches everything.
+    /// </summary>
+    Task<IReadOnlyList<SearchHit>> SearchAsync(
+        float[] queryVector, int topK, float minScore, IReadOnlyCollection<Guid>? documentIds, CancellationToken ct);
 
     Task DeleteByDocumentAsync(Guid documentId, CancellationToken ct);
 
@@ -83,6 +88,8 @@ public interface IIngestionQueue
 public interface IAppDbContext : IAsyncDisposable
 {
     DbSet<Document> Documents { get; }
+
+    DbSet<Library> Libraries { get; }
 
     DbSet<ChatSession> ChatSessions { get; }
 
