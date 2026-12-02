@@ -61,7 +61,8 @@ public sealed class UiTests(BrowserFixture fixture)
 
             await page.Locator("input[type=file]").SetInputFilesAsync(BrowserFixture.SamplePath(Manual));
 
-            await Expect(page.Locator(".alert")).ToContainTextAsync("bereits");
+            // Filter by text: notices of the initial upload may still be shown (strict-mode violation otherwise).
+            await Expect(page.Locator(".alert").Filter(new() { HasText = "bereits" })).ToBeVisibleAsync();
             await Expect(page.Locator("table.documents tbody tr").Filter(new() { HasText = Manual })).ToHaveCountAsync(1);
         }
         finally
