@@ -106,9 +106,54 @@ docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml up -d --b
 ```
 
 Erreicht die Web-App Ollama nicht (`/health/ready`), hört Ollama nur auf `127.0.0.1`: Umgebungsvariable `OLLAMA_HOST=0.0.0.0` setzen, Ollama neu starten und Port 11434 in der Firewall für fremde Netze sperren.
-Andere Modelle: `.env.example` nach `.env` kopieren und `CHAT_MODEL` / `EMBEDDING_MODEL` anpassen. Nach einem Wechsel des Embedding-Modells liest die App beim nächsten Start alle Dokumente automatisch neu ein (das Embedding-Profil steckt im Namen der Qdrant-Collection).
+Andere Sprachmodelle: siehe [Sprachmodelle wählen](#sprachmodelle-wählen).
 
 Status der Abhängigkeiten: <http://localhost:8080/health/ready>
+
+### Sprachmodelle wählen
+
+Die App nutzt zwei Modelle aus Ollama, beide über Umgebungsvariablen einstellbar:
+
+| Variable | Aufgabe | Standard |
+|---|---|---|
+| `CHAT_MODEL` | formuliert die Antwort aus den gefundenen Abschnitten | `llama3.2` (3B, ≈2 GB) |
+| `EMBEDDING_MODEL` | macht aus Abschnitten und Fragen Vektoren für die Suche | `bge-m3` (mehrsprachig) |
+
+**Wechseln mit Docker** – `.env` anlegen und die Zeile ändern:
+
+```powershell
+Copy-Item .env.example .env        # Linux/macOS: cp .env.example .env
+# in .env z. B.: CHAT_MODEL=qwen2.5:7b
+docker compose up -d               # ollama-init lädt das neue Modell, web startet mit der neuen Einstellung
+```
+
+Mit nativem Ollama (AMD Radeon, siehe oben) lädt Docker keine Modelle; dann selbst laden und nur die Web-App neu starten:
+
+```powershell
+ollama pull qwen2.5:7b
+docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml up -d web
+```
+
+Ohne Docker (`dotnet run`) gilt `Ollama:ChatModel` / `Ollama:EmbeddingModel` in `appsettings.json` oder die Umgebungsvariablen `Ollama__ChatModel` / `Ollama__EmbeddingModel`.
+
+**Chat-Modell:** Ein Wechsel wirkt sofort bei der nächsten Frage; Dokumente müssen nicht neu eingelesen werden. Größere Modelle halten sich besser an die Regeln (zitieren, nur aus den Quellen antworten) und ziehen aus mehreren Abschnitten die richtige Schlussfolgerung, z. B. das späteste Datum. Richtwerte (Download-Größe ≈ benötigter Grafikspeicher plus Kontext):
+
+| Modell | Größe | Hinweis |
+|---|---|---|
+| `llama3.2` | ≈2 GB | Standard, läuft auch auf CPU in vertretbarer Zeit |
+| `qwen2.5:7b` | ≈4,7 GB | gutes Deutsch und Regeltreue; Empfehlung ab 8 GB Grafikspeicher |
+| `qwen2.5:14b` | ≈9 GB | deutlich bessere Schlussfolgerungen; braucht ≈12–16 GB Grafikspeicher |
+
+Grundsätzlich funktioniert jedes Chat-Modell aus der [Ollama-Bibliothek](https://ollama.com/library); ohne GPU werden Modelle ab 7B spürbar langsam.
+
+**Embedding-Modell:** Ein Wechsel ändert, wie Texte im Vektorraum liegen. Die App merkt das am Embedding-Profil, legt eine neue Qdrant-Collection an und liest beim nächsten Start alle Dokumente automatisch neu ein (bei vielen PDFs dauert das). Für `nomic-embed-text` setzt sie die nötigen Präfixe `search_query:` / `search_document:` selbst. Für deutsche Dokumente bleibt `bge-m3` die Empfehlung, siehe [Messergebnisse](#messergebnisse).
+
+**Wirkung messen:** Unter *Actions → E2E with real models → Run workflow* lassen sich `chat_model` und `embedding_model` angeben; der Bericht zeigt dieselben Kennzahlen wie die Tabelle oben. Lokal (Stack läuft mit dem gewünschten Modell):
+
+```powershell
+$env:E2E_BASE_URL = "http://localhost:8080"; $env:E2E_REAL_MODELS = "1"
+dotnet test tests/Ragnarok.E2ETests --filter RealModelEvaluationTests   # Bericht: TestResults/playwright/eval-report.md
+```
 
 ### Entwicklung ohne Docker für die Web-App
 
