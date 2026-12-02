@@ -40,13 +40,15 @@ public sealed class OllamaOptions
     public string EffectiveDocumentPrefix => DocumentPrefix ?? (UsesNomicPrefixes ? "search_document: " : string.Empty);
 
     /// <summary>
-    /// Identifies how stored vectors were produced (model + document prefix). Part of the Qdrant
-    /// collection name, so a change leads to a new collection and an automatic re-index.
+    /// Identifies how stored vectors were produced (model + document prefix, plus the chunking profile
+    /// when given). Part of the Qdrant collection name, so a change leads to a new collection and an
+    /// automatic re-index.
     /// </summary>
-    public string EmbeddingFingerprint()
+    public string EmbeddingFingerprint(string? chunkingProfile = null)
     {
+        var profile = chunkingProfile is null ? string.Empty : $"\n{chunkingProfile}";
         var bytes = System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes($"{EmbeddingModel}\n{EffectiveDocumentPrefix}"));
+            System.Text.Encoding.UTF8.GetBytes($"{EmbeddingModel}\n{EffectiveDocumentPrefix}{profile}"));
         return Convert.ToHexStringLower(bytes)[..10];
     }
 }

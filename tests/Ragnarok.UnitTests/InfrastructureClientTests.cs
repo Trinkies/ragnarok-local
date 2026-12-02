@@ -85,6 +85,7 @@ public class OllamaClientTests
         Assert.Equal(baseline, new OllamaOptions { EmbeddingModel = Nomic, QueryPrefix = "x: " }.EmbeddingFingerprint());
         Assert.NotEqual(baseline, new OllamaOptions { EmbeddingModel = "bge-m3" }.EmbeddingFingerprint());
         Assert.NotEqual(baseline, new OllamaOptions { EmbeddingModel = Nomic, DocumentPrefix = "" }.EmbeddingFingerprint());
+        Assert.NotEqual(baseline, new OllamaOptions { EmbeddingModel = Nomic }.EmbeddingFingerprint("sections-v2/1000/150/40"));
     }
 
     [Fact]

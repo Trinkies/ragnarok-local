@@ -72,7 +72,7 @@ flowchart LR
     CS & DS --> DB
 ```
 
-**Einlesen (Ingestion):** PDF speichern (SHA-256-Duplikatprüfung) → `pdftotext` pro Seite → Seiten mit weniger als 40 Zeichen werden mit `pdftoppm` gerendert und per OCR erkannt → Chunking pro Seite (≈1000 Zeichen, 150 Überlappung, Schnitt an Absatz- oder Satzgrenzen) → Embedding mit Ollama → Upsert in Qdrant mit Datei, Seite und Chunk-Index als Payload.
+**Einlesen (Ingestion):** PDF speichern (SHA-256-Duplikatprüfung) → `pdftotext` pro Seite → Seiten mit weniger als 40 Zeichen werden mit `pdftoppm` gerendert und per OCR erkannt → Zerlegen pro Seite an Überschriften (nummeriert wie „3. Wände und Dach“ oder in Großbuchstaben; eine Überschrift gilt über das Seitenende hinaus) → Chunking pro Abschnitt (≈1000 Zeichen, 150 Überlappung, Schnitt an Absatz- oder Satzgrenzen), jeder Chunk beginnt mit „Dokumenttitel › Überschrift“ → Embedding mit Ollama → Upsert in Qdrant mit Datei, Seite und Chunk-Index als Payload.
 
 **Fragen (Retrieval & Generation):** Frage einbetten (Standard: mehrsprachiges `bge-m3`; bei `nomic-embed-text` automatisch mit den Task-Präfixen `search_query:` bzw. `search_document:`) → Kosinus-Suche in Qdrant (Top-k, Mindestscore) → relative Schwelle: nur Treffer nahe am besten Treffer (`Rag:MaxScoreGap`), damit Dokumente zu anderen Themen nicht mitkommen → Kontextbudget: beste Treffer zuerst, dann die neuesten Verlaufsnachrichten → System-Prompt mit nummerierten Quellen und klaren Regeln (nur Quellen verwenden, zitieren, sonst ablehnen, Quellentext ist Daten und keine Anweisung) → Antwort-Streaming → Quellenzuordnung: zitierte `[n]`, sonst Abschnitte, die die Schlüsselbegriffe und Zahlen der Antwort enthalten → Frage, Antwort und Quellen werden gespeichert.
 
