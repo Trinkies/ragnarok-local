@@ -16,6 +16,9 @@ services:
       Ollama__EmbeddingModel: ${EMBEDDING_MODEL:-bge-m3}
       Qdrant__BaseUrl: http://qdrant:6333
       Ocr__PaddleOcrUrl: http://paddleocr:8866
+      # REST API under /api: optional key (header X-Api-Key) and origins allowed to call it from a browser.
+      Api__Key: ${API_KEY:-}
+      Api__AllowedOrigins__0: ${API_ALLOWED_ORIGIN:-}
       # Times in the UI (upload/processing) are shown in this time zone.
       TZ: ${TZ:-Europe/Berlin}
     volumes:

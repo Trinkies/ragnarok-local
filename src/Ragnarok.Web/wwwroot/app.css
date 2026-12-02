@@ -99,3 +99,16 @@ code { background: #eef0f3; padding: .1rem .3rem; border-radius: 4px; }
 details.searched { margin-top: .3rem; font-size: .8rem; color: var(--muted); }
 details.searched summary { cursor: pointer; }
 details.searched ul { margin: .3rem 0 0; padding-left: 1.2rem; }
+
+/* Libraries ("Sammlungen") */
+h2 { font-size: 1.1rem; margin: 1.25rem 0 .4rem; }
+select, input[type=text], .inline-form input { font: inherit; padding: .4rem .5rem; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); }
+.inline-form { display: flex; gap: .6rem; align-items: center; margin: .5rem 0; }
+.inline-form input { min-width: 16rem; }
+.library-list { list-style: none; padding: 0; margin: .5rem 0; display: flex; flex-wrap: wrap; gap: .5rem; }
+.library-list li { display: flex; align-items: center; gap: .5rem; padding: .3rem .4rem .3rem .7rem; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); }
+.library-name { font-weight: 600; }
+.upload label:not(.btn) { display: flex; gap: .5rem; align-items: center; }
+.scope { display: flex; gap: .5rem; align-items: center; padding: .6rem 1.25rem; border-bottom: 1px solid var(--border); font-size: .9rem; }
+.scope label { display: flex; gap: .5rem; align-items: center; color: var(--muted); }
+.sessions li .session-library { display: block; font-size: .75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }

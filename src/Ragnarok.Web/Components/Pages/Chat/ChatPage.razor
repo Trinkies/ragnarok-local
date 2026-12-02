@@ -4,6 +4,7 @@
 @implements IDisposable
 @inject ChatService ChatService
 @inject ChatSessionService Sessions
+@inject LibraryService Libraries
 @inject NavigationManager Navigation
 @inject ILogger<ChatPage> Logger
 
@@ -16,7 +17,13 @@
       @foreach (var session in _sessions)
       {
         <li class="@(session.Id == SessionId ? "active" : null)">
-          <a href="@($"chat/{session.Id}")" title="@session.Title">@session.Title</a>
+          <a href="@($"chat/{session.Id}")" title="@session.Title">
+            @session.Title
+            @if (LibraryName(session.LibraryId) is { } libraryName)
+            {
+              <span class="session-library">@libraryName</span>
+            }
+          </a>
           <button class="icon" title="Unterhaltung löschen" disabled="@_busy"
                   @onclick="() => DeleteSessionAsync(session.Id)">✕</button>
         </li>
@@ -26,6 +33,21 @@
 
   <section class="conversation">
     <h1 class="visually-hidden">Chat</h1>
+    @if (_libraries.Count > 0)
+    {
+      <div class="scope">
+        <label>
+          Durchsucht
+          <select value="@_libraryId" @onchange="ChangeScopeAsync" disabled="@_busy">
+            <option value="">alle Dokumente</option>
+            @foreach (var library in _libraries)
+            {
+              <option value="@library.Id">@library.Name (@library.DocumentCount)</option>
+            }
+          </select>
+        </label>
+      </div>
+    }
     <div class="messages">
       @if (_messages.Count == 0 && !_busy)
       {
@@ -33,6 +55,10 @@
           <p><strong>Stell eine Frage zu deinen Dokumenten.</strong></p>
           <p>Antworten stützen sich nur auf die PDFs aus dem Bereich <a href="admin/documents">Dokumente</a>
             und nennen ihre Quellen mit Seitenzahl.</p>
+          @if (LibraryName(ParseLibraryId(_libraryId)) is { } scopeName)
+          {
+            <p>Diese Unterhaltung durchsucht nur die Sammlung <strong>@scopeName</strong>.</p>
+          }
         </div>
       }
 
@@ -72,6 +98,9 @@
   [Parameter] public Guid? SessionId { get; set; }
 
   private IReadOnlyList<ChatSessionDto> _sessions = [];
+  private IReadOnlyList<LibraryDto> _libraries = [];
+  /// <summary>Library of the current (or next new) conversation as select value; "" = all documents.</summary>
+  private string _libraryId = string.Empty;
   private List<ChatMessageDto> _messages = [];
   private readonly System.Text.StringBuilder _streamingAnswer = new();
   private IReadOnlyList<SourceRef> _streamingSources = [];
@@ -84,6 +113,11 @@
   {
     _error = null;
     _sessions = await Sessions.ListAsync(CancellationToken.None);
+    _libraries = await Libraries.ListAsync(CancellationToken.None);
+    if (ParseLibraryId(_libraryId) is { } chosen && _libraries.All(l => l.Id != chosen))
+    {
+      _libraryId = string.Empty; // deleted meanwhile
+    }
 
     if (SessionId is null)
     {
@@ -103,11 +137,14 @@
     }
 
     _messages = (await Sessions.GetMessagesAsync(SessionId.Value, CancellationToken.None)).ToList();
+    var session = await Sessions.GetAsync(SessionId.Value, CancellationToken.None);
+    _libraryId = session?.LibraryId?.ToString() ?? string.Empty;
   }
 
+  /// <summary>A new conversation keeps the current library, e.g. the game on the table.</summary>
   private async Task NewSessionAsync()
   {
-    var id = await Sessions.CreateAsync(CancellationToken.None);
+    var id = await Sessions.CreateAsync(ParseLibraryId(_libraryId), CancellationToken.None);
     Navigation.NavigateTo($"chat/{id}");
   }
 
@@ -147,7 +184,7 @@
     _streamingSources = [];
     _cts = new CancellationTokenSource();
 
-    var sessionId = SessionId ?? await Sessions.CreateAsync(CancellationToken.None);
+    var sessionId = SessionId ?? await Sessions.CreateAsync(ParseLibraryId(_libraryId), CancellationToken.None);
     _messages.Add(new ChatMessageDto(Guid.NewGuid(), ChatRole.User, question, [], DateTime.UtcNow));
 
     var lastRender = System.Diagnostics.Stopwatch.StartNew();
@@ -199,6 +236,21 @@
     _messages = (await Sessions.GetMessagesAsync(sessionId, CancellationToken.None)).ToList();
     _sessions = await Sessions.ListAsync(CancellationToken.None);
   }
+
+  private async Task ChangeScopeAsync(ChangeEventArgs e)
+  {
+    _libraryId = e.Value as string ?? string.Empty;
+    if (SessionId is { } sessionId)
+    {
+      await Sessions.SetLibraryAsync(sessionId, ParseLibraryId(_libraryId), CancellationToken.None);
+      _sessions = await Sessions.ListAsync(CancellationToken.None);
+    }
+  }
+
+  private string? LibraryName(Guid? libraryId) =>
+    libraryId is null ? null : _libraries.FirstOrDefault(l => l.Id == libraryId)?.Name;
+
+  private static Guid? ParseLibraryId(string? value) => Guid.TryParse(value, out var id) ? id : null;
 
   private void Stop() => _cts?.Cancel();
 

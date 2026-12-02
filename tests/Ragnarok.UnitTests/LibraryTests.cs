@@ -177,9 +177,10 @@ public sealed class LibraryTests : IDisposable
                     "Sha256" TEXT NOT NULL, "SizeBytes" INTEGER NOT NULL, "Status" TEXT NOT NULL, "PageCount" INTEGER NOT NULL,
                     "OcrPageCount" INTEGER NOT NULL, "ChunkCount" INTEGER NOT NULL, "Error" TEXT NULL,
                     "UploadedAtUtc" TEXT NOT NULL, "ProcessedAtUtc" TEXT NULL);
+                -- EF Core for SQLite stores GUIDs as upper-case text.
                 CREATE TABLE "ChatSessions" ("Id" TEXT NOT NULL PRIMARY KEY, "Title" TEXT NOT NULL,
                     "CreatedAtUtc" TEXT NOT NULL, "UpdatedAtUtc" TEXT NOT NULL);
-                INSERT INTO "Documents" VALUES ('8a6f3c1e-0000-0000-0000-000000000001', 'alt.pdf', 'x.pdf', 'abc', 1, 'Ready',
+                INSERT INTO "Documents" VALUES ('8A6F3C1E-0000-0000-0000-000000000001', 'alt.pdf', 'x.pdf', 'abc', 1, 'Ready',
                     1, 0, 1, NULL, '2026-01-01 00:00:00', NULL);
                 """;
             await create.ExecuteNonQueryAsync();
