@@ -25,16 +25,16 @@ Keine Cloud, keine API-Keys, keine Datenübertragung: Dokumente, Modelle und Vek
 
 Gemessen mit dem [Evaluations-Workflow](.github/workflows/e2e-real-models.yml): kompletter Stack mit echten Modellen auf einem GitHub-Runner ohne GPU, 14 Fragen zu drei fiktiven Demo-Dokumenten aus zwei Themen (Kaffeevollautomat inkl. gescanntem Wartungsprotokoll, Gartenhaus), [Fragenkatalog](tests/e2e/eval-set.json). Chat-Modell jeweils `llama3.2`.
 
-| | `nomic-embed-text` | **`bge-m3`** (Standard) |
-|---|---|---|
-| Richtige Quelle zitiert (bei Ablehnung: keine) | 13/14 | **13/14** |
-| Richtige Antwort | 11/14 | **11/14** |
-| Kein Abschnitt aus dem falschen Thema durchsucht | 8/13 | **12/13** |
-| Abschnitte aus dem falschen Thema | 11 von 60 | **1 von 36** |
-| Durchsuchte Abschnitte pro Frage | 4,7 | **2,6** |
-| Mittlere Antwortzeit (CPU) | 26 s | **17 s** |
+| | `nomic-embed-text` | `bge-m3` | **`bge-m3` + Abschnitte** (Standard) |
+|---|---|---|---|
+| Richtige Quelle zitiert (bei Ablehnung: keine) | 13/14 | 13/14 | **14/14** |
+| Richtige Antwort | 11/14 | 11/14 | **12/14** |
+| Kein Abschnitt aus dem falschen Thema durchsucht | 8/13 | 12/13 | **13/13** |
+| Abschnitte aus dem falschen Thema | 11 von 60 | 1 von 36 | **0 von 34** |
+| Durchsuchte Abschnitte pro Frage | 4,7 | 2,6 | **2,4** |
+| Mittlere Antwortzeit (CPU) | 26 s | 17 s | **21 s** |
 
-Was die Zahlen zeigen: Das mehrsprachige `bge-m3` hält die Themen sauber auseinander und schickt dem Modell weniger, dafür passenderen Kontext. Die verbleibenden Fehler (eine Garantieangabe aus dem falschen Dokument, eine nicht gefundene Seite, die das Modell mit einem erfundenen Wert füllt) liegen am Zerschneiden der Seiten – nächster Schritt: Abschnitte an Überschriften. Die Evaluation läuft jede Nacht und bei jeder Änderung an Prompt, Retrieval oder Fragenkatalog.
+Was die Zahlen zeigen: Das mehrsprachige `bge-m3` hält die Themen sauber auseinander und schickt dem Modell weniger, dafür passenderen Kontext. Das Zerlegen an Überschriften mit Kontextzeile („Gartenhaus Fjordblick 2 – Aufbauanleitung › 4. Pflege und Garantie“) behebt die Garantieangabe aus dem falschen Dokument und die erfundene Dachneigung; seitdem landet kein fremdes Dokument mehr im Kontext. Die beiden verbleibenden Fehler sind keine Suchfehler mehr – die richtigen Abschnitte liegen vor –, sondern Grenzen des kleinen Chat-Modells: Es wählt beim Entkalken die Sonderregel für hartes Wasser statt der Grundregel und beim „zuletzt gewartet“ nicht das späteste Datum. Die Antwortzeit schwankt zwischen Läufen auf geteilten Runnern um einige Sekunden. Die Evaluation läuft jede Nacht und bei jeder Änderung an Prompt, Retrieval oder Fragenkatalog.
 
 ## Architektur
 
