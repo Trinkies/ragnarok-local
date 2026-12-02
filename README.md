@@ -16,10 +16,11 @@ Keine Cloud, keine API-Keys, keine Datenübertragung: Dokumente, Modelle und Vek
 - **Streaming** der Antwort Token für Token; die Quellen erscheinen schon vor dem ersten Token.
 - **Start mit einem Befehl** über Docker Compose; alle Ports nur an `127.0.0.1` gebunden.
 
-<!-- Screenshots werden vom Workflow "Update screenshots" erzeugt (Playwright gegen den echten Stack).
-![Chat mit Quellenangaben](docs/screenshots/chat.png)
-![Dokumentverwaltung](docs/screenshots/documents.png)
--->
+![Chat: Antwort in ganzen Sätzen mit zitierter Quelle aus dem gescannten Wartungsprotokoll (OCR) und den durchsuchten Abschnitten](docs/screenshots/chat.png)
+
+![Dokumentverwaltung: drei Demo-PDFs, davon eines komplett per OCR erkannt](docs/screenshots/documents.png)
+
+<sub>Screenshots automatisch erzeugt mit Playwright gegen den echten Stack ([Workflow](.github/workflows/screenshots.yml)); alle Dokumente sind fiktiv.</sub>
 
 ## Messergebnisse
 
