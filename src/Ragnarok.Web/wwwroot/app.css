@@ -21,6 +21,8 @@ html, body { margin: 0; height: 100%; }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 h1 { font-size: 1.4rem; margin: 0 0 .5rem; }
+/* FocusOnNavigate moves focus to the heading for screen readers; no visible frame needed there. */
+h1:focus { outline: none; }
 code { background: #eef0f3; padding: .1rem .3rem; border-radius: 4px; }
 .muted { color: var(--muted); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

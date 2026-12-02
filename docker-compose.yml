@@ -16,6 +16,8 @@ services:
       Ollama__EmbeddingModel: ${EMBEDDING_MODEL:-bge-m3}
       Qdrant__BaseUrl: http://qdrant:6333
       Ocr__PaddleOcrUrl: http://paddleocr:8866
+      # Times in the UI (upload/processing) are shown in this time zone.
+      TZ: ${TZ:-Europe/Berlin}
     volumes:
       - appdata:/data
     depends_on:

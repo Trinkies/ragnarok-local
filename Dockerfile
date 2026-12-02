@@ -22,7 +22,7 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 RUN sed -i 's|http://archive.ubuntu.com|https://archive.ubuntu.com|g; s|http://security.ubuntu.com|https://security.ubuntu.com|g' \
         /etc/apt/sources.list.d/ubuntu.sources \
     && apt-get -o Acquire::Retries=5 -o Acquire::https::Timeout=30 update \
-    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng curl \
+    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng curl tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

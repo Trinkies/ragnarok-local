@@ -25,7 +25,7 @@
 
 @foreach (var notice in _notices)
 {
-  <div class="alert">@notice</div>
+  <div class="alert">@notice.Text</div>
 }
 
 @if (_documents.Count == 0)
@@ -77,7 +77,10 @@ else
 @code {
   private static readonly System.Globalization.CultureInfo German = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
   private IReadOnlyList<DocumentDto> _documents = [];
-  private readonly List<string> _notices = [];
+  /// <summary>UntilProcessed: "wird verarbeitet" notices disappear once nothing is queued or processing.</summary>
+  private sealed record Notice(string Text, bool UntilProcessed);
+
+  private readonly List<Notice> _notices = [];
   private bool _uploading;
   private PeriodicTimer? _timer;
   private readonly CancellationTokenSource _cts = new();
@@ -108,12 +111,12 @@ else
 
         temp.Position = 0;
         var result = await DocumentService.UploadAsync(file.Name, temp, _cts.Token);
-        _notices.Add(result.Message);
+        _notices.Add(new Notice(result.Message, UntilProcessed: result.Outcome == UploadOutcome.Queued));
       }
       catch (IOException ex)
       {
         Logger.LogWarning(ex, "Upload of {FileName} failed", file.Name);
-        _notices.Add($"{file.Name}: Upload fehlgeschlagen (maximal {maxBytes / 1024 / 1024} MB).");
+        _notices.Add(new Notice($"{file.Name}: Upload fehlgeschlagen (maximal {maxBytes / 1024 / 1024} MB).", UntilProcessed: false));
       }
     }
 
@@ -149,6 +152,11 @@ else
         }
 
         await RefreshAsync();
+        if (!_documents.Any(d => IsActive(d.Status)))
+        {
+          _notices.RemoveAll(n => n.UntilProcessed);
+        }
+
         await InvokeAsync(StateHasChanged);
       }
     }
