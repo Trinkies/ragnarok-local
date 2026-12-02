@@ -44,6 +44,9 @@ public sealed class UiTests(BrowserFixture fixture)
             await Expect(manual.Locator("td").Nth(3)).ToHaveTextAsync("0");   // via OCR
             await Expect(scan.Locator("td").Nth(2)).ToHaveTextAsync("2");
             await Expect(scan.Locator("td").Nth(3)).ToHaveTextAsync("2");     // both pages needed OCR
+
+            // "wird verarbeitet" notices disappear once everything is processed.
+            await Expect(page.Locator(".alert").Filter(new() { HasText = "wird verarbeitet" })).ToHaveCountAsync(0);
         }
         finally
         {
