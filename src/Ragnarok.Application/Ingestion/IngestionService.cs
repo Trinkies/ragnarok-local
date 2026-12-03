@@ -106,7 +106,7 @@ public sealed class IngestionService(
                 }
 
                 var payload = new ChunkPayload(document.Id, document.FileName, pageNumber, chunkIndex++, chunk, isOcr);
-                batch.Add(new VectorRecord(Guid.NewGuid(), vector, payload));
+                batch.Add(new VectorRecord(Guid.NewGuid(), vector, payload, KeywordEncoder.EncodeDocument(chunk)));
 
                 if (batch.Count == UpsertBatchSize)
                 {

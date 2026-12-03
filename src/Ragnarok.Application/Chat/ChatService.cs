@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Ragnarok.Application.Abstractions;
+using Ragnarok.Application.Ingestion;
 using Ragnarok.Application.Options;
 using Ragnarok.Domain;
 
@@ -50,9 +51,9 @@ public sealed class ChatService(
         ArgumentException.ThrowIfNullOrWhiteSpace(question);
         question = question.Trim();
 
-        var (history, scope) = await SaveQuestionAndLoadHistoryAsync(sessionId, question, ct);
+        var (history, scope, mode) = await SaveQuestionAndLoadHistoryAsync(sessionId, question, ct);
 
-        var hits = await RetrieveAsync(question, scope, ct);
+        var hits = await RetrieveAsync(question, scope, mode, ct);
         var contextHits = ContextBudget.SelectHits(hits, _options.MaxContextChars * 2 / 3);
         var sources = contextHits
             .Select((h, i) => new SourceRef(
@@ -84,18 +85,28 @@ public sealed class ChatService(
     }
 
     /// <param name="scope">Documents of the conversation's library; null searches all documents.</param>
-    private async Task<IReadOnlyList<SearchHit>> RetrieveAsync(string question, IReadOnlyCollection<Guid>? scope, CancellationToken ct)
+    /// <param name="mode">Hybrid (default), semantic only or keyword only, chosen per conversation.</param>
+    private async Task<IReadOnlyList<SearchHit>> RetrieveAsync(
+        string question, IReadOnlyCollection<Guid>? scope, SearchMode mode, CancellationToken ct)
     {
         if (scope is { Count: 0 })
         {
             return []; // library without documents: the prompt makes the model decline
         }
 
+        if (mode == SearchMode.Keyword)
+        {
+            // No topic cut-off here: keyword scores have no common scale. The user chose exact terms.
+            return (await KeywordSearchAsync(question, scope, ct)).Take(_options.TopK).ToList();
+        }
+
+        IReadOnlyList<SearchHit> semantic;
         try
         {
             var vector = await embeddings.EmbedAsync(question, EmbeddingKind.Query, ct);
-            var hits = await vectorStore.SearchAsync(vector, _options.TopK, _options.MinScore, scope, ct);
-            return RelevanceFilter.Apply(hits, _options.MaxScoreGap);
+
+            // More candidates than needed: the relative cut-off and the fusion pick the final ones.
+            semantic = await vectorStore.SearchAsync(vector, _options.TopK * 2, _options.MinScore, scope, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -104,9 +115,37 @@ public sealed class ChatService(
             logger.LogError(ex, "Retrieval failed, answering without sources");
             return [];
         }
+
+        if (mode == SearchMode.Semantic || semantic.Count == 0)
+        {
+            return RelevanceFilter.Apply(semantic, _options.MaxScoreGap).Take(_options.TopK).ToList();
+        }
+
+        var keyword = await KeywordSearchAsync(question, scope, ct);
+        return HybridRanker.Fuse(semantic, keyword, _options.MaxScoreGap, _options.KeywordRescue, _options.TopK);
     }
 
-    private async Task<(IReadOnlyList<PromptMessage> History, IReadOnlyCollection<Guid>? Scope)> SaveQuestionAndLoadHistoryAsync(
+    /// <summary>The keyword half is optional: if it fails, the semantic hits alone are used.</summary>
+    private async Task<IReadOnlyList<SearchHit>> KeywordSearchAsync(string question, IReadOnlyCollection<Guid>? scope, CancellationToken ct)
+    {
+        var query = KeywordEncoder.EncodeQuery(question);
+        if (query.IsEmpty)
+        {
+            return [];
+        }
+
+        try
+        {
+            return await vectorStore.SearchKeywordsAsync(query, _options.TopK * 2, scope, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Keyword search failed, using the vector search only");
+            return [];
+        }
+    }
+
+    private async Task<(IReadOnlyList<PromptMessage> History, IReadOnlyCollection<Guid>? Scope, SearchMode Mode)> SaveQuestionAndLoadHistoryAsync(
         Guid sessionId, string question, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateAsync(ct);
@@ -147,7 +186,7 @@ public sealed class ChatService(
         var prompt = history
             .Select(m => m.Role == ChatRole.User ? PromptMessage.User(m.Content) : PromptMessage.Assistant(m.Content))
             .ToList();
-        return (prompt, scope);
+        return (prompt, scope, session.SearchMode);
     }
 
     private async Task<Guid> SaveAnswerAsync(Guid sessionId, string answer, IReadOnlyList<SourceRef> sources)

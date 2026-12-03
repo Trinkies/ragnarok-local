@@ -30,13 +30,14 @@ public class PromptAndBudgetTests
     }
 
     [Fact]
-    public void SelectHits_KeepsBestScoresWithinBudget()
+    public void SelectHits_KeepsRetrievalOrderWithinBudget()
     {
+        // The hybrid search may rank a keyword match above a hit with a higher cosine score.
         var hits = new[] { Hit(new string('a', 60), 0.5f), Hit(new string('b', 60), 0.9f), Hit(new string('c', 60), 0.7f) };
 
         var selected = ContextBudget.SelectHits(hits, maxChars: 130);
 
-        Assert.Equal(new[] { 0.9f, 0.7f }, selected.Select(h => h.Score));
+        Assert.Equal(new[] { 0.5f, 0.9f }, selected.Select(h => h.Score));
     }
 
     [Fact]

@@ -8,11 +8,14 @@ public sealed class RagOptions
     /// <summary>Maximum characters per chunk.</summary>
     public int ChunkSize { get; set; } = 1000;
 
-    /// <summary>Characters repeated between neighbouring chunks so sentences at the border are not lost.</summary>
-    /// <summary>Everything that decides chunk boundaries and chunk text; part of the embedding fingerprint.</summary>
-    public string ChunkingProfile() =>
-        $"sections-v{Ingestion.SectionSplitter.Version}/{ChunkSize}/{ChunkOverlap}/{MinChunkLength}";
+    /// <summary>
+    /// Everything that decides what is stored per chunk (boundaries, text, keyword vector);
+    /// part of the embedding fingerprint, so a change re-indexes all documents.
+    /// </summary>
+    public string IndexProfile() =>
+        $"sections-v{Ingestion.SectionSplitter.Version}/keywords-v{Ingestion.KeywordEncoder.Version}/{ChunkSize}/{ChunkOverlap}/{MinChunkLength}";
 
+    /// <summary>Characters repeated between neighbouring chunks so sentences at the border are not lost.</summary>
     public int ChunkOverlap { get; set; } = 150;
 
     /// <summary>Chunks shorter than this are dropped (page numbers, footers, stray headings).</summary>
@@ -31,6 +34,9 @@ public sealed class RagOptions
     /// alone keeps off-topic chunks, because unrelated texts in the same language still score fairly high.
     /// </summary>
     public float MaxScoreGap { get; set; } = 0.1f;
+
+    /// <summary>How many of the top keyword hits may come back after the relative cut-off (0 = keywords only re-order).</summary>
+    public int KeywordRescue { get; set; } = 2;
 
     /// <summary>Upper bound for retrieved context plus history, in characters.</summary>
     public int MaxContextChars { get; set; } = 12000;

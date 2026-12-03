@@ -12,6 +12,8 @@ public sealed class ChatSession
     /// <summary>Limits retrieval to the documents of this library; null searches all documents.</summary>
     public Guid? LibraryId { get; set; }
 
+    public SearchMode SearchMode { get; set; } = SearchMode.Hybrid;
+
     public DateTime CreatedAtUtc { get; init; } = DateTime.UtcNow;
 
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;

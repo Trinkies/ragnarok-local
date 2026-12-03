@@ -166,7 +166,7 @@ public sealed class LibraryTests : IDisposable
 
     /// <summary>Databases of version 1 have no libraries; the upgrade adds them without losing data.</summary>
     [Fact]
-    public async Task SchemaUpgrader_AddsLibrariesToVersion1Database_AndIsIdempotent()
+    public async Task SchemaUpgrader_UpgradesVersion1Database_AndIsIdempotent()
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -182,6 +182,7 @@ public sealed class LibraryTests : IDisposable
                     "CreatedAtUtc" TEXT NOT NULL, "UpdatedAtUtc" TEXT NOT NULL);
                 INSERT INTO "Documents" VALUES ('8A6F3C1E-0000-0000-0000-000000000001', 'alt.pdf', 'x.pdf', 'abc', 1, 'Ready',
                     1, 0, 1, NULL, '2026-01-01 00:00:00', NULL);
+                INSERT INTO "ChatSessions" VALUES ('8A6F3C1E-0000-0000-0000-000000000002', 'Alt', '2026-01-01 00:00:00', '2026-01-01 00:00:00');
                 """;
             await create.ExecuteNonQueryAsync();
         }
@@ -198,7 +199,9 @@ public sealed class LibraryTests : IDisposable
         document.LibraryId = library.Id;
         await db.SaveChangesAsync();
         Assert.Equal("alt.pdf", (await db.Documents.AsNoTracking().SingleAsync(d => d.LibraryId == library.Id)).FileName);
-        Assert.Empty(await db.ChatSessions.Where(s => s.LibraryId != null).ToListAsync());
+        var session = await db.ChatSessions.AsNoTracking().SingleAsync();
+        Assert.Null(session.LibraryId);
+        Assert.Equal(SearchMode.Hybrid, session.SearchMode); // version 3: existing conversations search combined
     }
 
     private LibraryService Libraries() => new(_db, TimeProvider.System);

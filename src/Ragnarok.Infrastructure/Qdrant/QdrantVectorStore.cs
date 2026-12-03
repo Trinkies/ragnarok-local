@@ -23,12 +23,18 @@ public sealed class QdrantOptions
     public string EffectiveCollection => string.IsNullOrEmpty(Fingerprint) ? Collection : $"{Collection}-{Fingerprint}";
 }
 
-/// <summary>Qdrant via its REST API. Cosine distance; one point per chunk; payload carries the citation data.</summary>
+/// <summary>
+/// Qdrant via its REST API. One point per chunk with two named vectors: "dense" (embedding, cosine) for the
+/// semantic search and "keywords" (sparse, IDF modifier) for the lexical search. The payload carries the citation data.
+/// </summary>
 public sealed class QdrantVectorStore(
     HttpClient http,
     IOptions<QdrantOptions> options,
     ILogger<QdrantVectorStore> logger) : IVectorStore
 {
+    internal const string DenseVector = "dense";
+    internal const string KeywordVector = "keywords";
+
     private readonly string _baseName = options.Value.Collection;
     private readonly string _collection = Uri.EscapeDataString(options.Value.EffectiveCollection);
 
@@ -54,7 +60,12 @@ public sealed class QdrantVectorStore(
             existing.EnsureSuccessStatusCode();
         }
 
-        var create = new { vectors = new { size = vectorSize, distance = "Cosine" } };
+        var create = new Dictionary<string, object>
+        {
+            ["vectors"] = new Dictionary<string, object> { [DenseVector] = new { size = vectorSize, distance = "Cosine" } },
+            // Qdrant applies the inverse document frequency itself, so the stored values only carry term frequencies.
+            ["sparse_vectors"] = new Dictionary<string, object> { [KeywordVector] = new { modifier = "idf" } },
+        };
         using var created = await http.PutAsJsonAsync($"collections/{_collection}", create, ct);
         created.EnsureSuccessStatusCode();
 
@@ -73,7 +84,7 @@ public sealed class QdrantVectorStore(
             return;
         }
 
-        var body = new UpsertRequest(records.Select(r => new PointDto(r.Id, r.Vector, PayloadDto.From(r.Payload))).ToList());
+        var body = new UpsertRequest(records.Select(r => new PointDto(r.Id, Vectors(r), PayloadDto.From(r.Payload))).ToList());
         using var response = await http.PutAsJsonAsync($"collections/{_collection}/points?wait=true", body, QdrantJson.Options, ct);
         response.EnsureSuccessStatusCode();
     }
@@ -86,10 +97,39 @@ public sealed class QdrantVectorStore(
             return []; // an empty library has nothing to find
         }
 
-        var filter = documentIds is null
-            ? null
-            : new SearchFilter([new FieldCondition("document_id", new MatchAny(documentIds.Select(id => id.ToString()).ToList()))]);
-        var body = new SearchRequest(queryVector, topK, WithPayload: true, ScoreThreshold: minScore, Filter: filter);
+        var body = new SearchRequest(new NamedVector(DenseVector, queryVector), topK, WithPayload: true, minScore, Filter(documentIds));
+        return await SearchCoreAsync(body, ct);
+    }
+
+    public async Task<IReadOnlyList<SearchHit>> SearchKeywordsAsync(
+        SparseVector query, int topK, IReadOnlyCollection<Guid>? documentIds, CancellationToken ct)
+    {
+        if (documentIds is { Count: 0 } || query.IsEmpty)
+        {
+            return [];
+        }
+
+        var vector = new NamedVector(KeywordVector, new SparseDto(query.Indices, query.Values));
+        return await SearchCoreAsync(new SearchRequest(vector, topK, WithPayload: true, ScoreThreshold: null, Filter(documentIds)), ct);
+    }
+
+    private static SearchFilter? Filter(IReadOnlyCollection<Guid>? documentIds) => documentIds is null
+        ? null
+        : new SearchFilter([new FieldCondition("document_id", new MatchAny(documentIds.Select(id => id.ToString()).ToList()))]);
+
+    private static Dictionary<string, object> Vectors(VectorRecord record)
+    {
+        var vectors = new Dictionary<string, object> { [DenseVector] = record.Vector };
+        if (record.Keywords is { IsEmpty: false } keywords)
+        {
+            vectors[KeywordVector] = new SparseDto(keywords.Indices, keywords.Values);
+        }
+
+        return vectors;
+    }
+
+    private async Task<IReadOnlyList<SearchHit>> SearchCoreAsync(SearchRequest body, CancellationToken ct)
+    {
         using var response = await http.PostAsJsonAsync($"collections/{_collection}/points/search", body, QdrantJson.Options, ct);
 
         if (response.StatusCode == HttpStatusCode.NotFound)
@@ -175,30 +215,38 @@ public sealed class QdrantVectorStore(
 
     internal static int? ReadVectorSize(JsonElement info)
     {
-        // { "result": { "config": { "params": { "vectors": { "size": 768, ... } } } } }
-        if (info.TryGetProperty("result", out var result) &&
-            result.TryGetProperty("config", out var config) &&
-            config.TryGetProperty("params", out var parameters) &&
-            parameters.TryGetProperty("vectors", out var vectors) &&
-            vectors.ValueKind == JsonValueKind.Object &&
-            vectors.TryGetProperty("size", out var size) &&
-            size.TryGetInt32(out var value))
+        // { "result": { "config": { "params": { "vectors": { "dense": { "size": 1024, ... } } } } } }
+        // Older collections had one unnamed vector: "vectors": { "size": 768, ... }.
+        if (!info.TryGetProperty("result", out var result) ||
+            !result.TryGetProperty("config", out var config) ||
+            !config.TryGetProperty("params", out var parameters) ||
+            !parameters.TryGetProperty("vectors", out var vectors) ||
+            vectors.ValueKind != JsonValueKind.Object)
         {
-            return value;
+            return null;
         }
 
-        return null;
+        if (vectors.TryGetProperty(DenseVector, out var dense) && dense.ValueKind == JsonValueKind.Object)
+        {
+            vectors = dense;
+        }
+
+        return vectors.TryGetProperty("size", out var size) && size.TryGetInt32(out var value) ? value : null;
     }
 
     internal sealed record UpsertRequest(IReadOnlyList<PointDto> Points);
 
-    internal sealed record PointDto(Guid Id, float[] Vector, PayloadDto Payload);
+    internal sealed record PointDto(Guid Id, Dictionary<string, object> Vector, PayloadDto Payload);
+
+    internal sealed record NamedVector(string Name, object Vector);
+
+    internal sealed record SparseDto(IReadOnlyList<uint> Indices, IReadOnlyList<float> Values);
 
     internal sealed record SearchRequest(
-        float[] Vector,
+        NamedVector Vector,
         int Limit,
         [property: JsonPropertyName("with_payload")] bool WithPayload,
-        [property: JsonPropertyName("score_threshold")] float ScoreThreshold,
+        [property: JsonPropertyName("score_threshold"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] float? ScoreThreshold,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SearchFilter? Filter = null);
 
     /// <summary>Qdrant payload filter; uses the keyword index on <c>document_id</c>.</summary>

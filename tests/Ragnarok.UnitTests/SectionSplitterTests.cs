@@ -80,12 +80,13 @@ public sealed class SectionSplitterTests
     }
 
     [Fact]
-    public void ChunkingProfile_ChangesWithChunkSettings()
+    public void IndexProfile_ChangesWithChunkSettings()
     {
-        var baseline = new RagOptions().ChunkingProfile();
+        var baseline = new RagOptions().IndexProfile();
 
-        Assert.Equal(baseline, new RagOptions().ChunkingProfile());
-        Assert.NotEqual(baseline, new RagOptions { ChunkSize = 800 }.ChunkingProfile());
+        Assert.Equal(baseline, new RagOptions().IndexProfile());
+        Assert.NotEqual(baseline, new RagOptions { ChunkSize = 800 }.IndexProfile());
+        Assert.Contains($"keywords-v{KeywordEncoder.Version}", baseline, StringComparison.Ordinal);
         Assert.Contains($"v{SectionSplitter.Version}", baseline, StringComparison.Ordinal);
     }
 }

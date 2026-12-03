@@ -23,6 +23,22 @@ internal static partial class UiHelpers
         await Expect(page.Locator(".shell[data-interactive=true]")).ToBeAttachedAsync();
     }
 
+    /// <summary>Creates a library on the documents page (or keeps an existing one) and returns its name.</summary>
+    internal static async Task<string> CreateLibraryAsync(IPage page, string name)
+    {
+        await page.GetByLabel("Name der neuen Sammlung").FillAsync(name);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Sammlung anlegen" }).ClickAsync();
+        await Expect(page.Locator(".library-list li").Filter(new() { HasText = name })).ToBeVisibleAsync();
+        return name;
+    }
+
+    internal static async Task AssignLibraryAsync(IPage page, string fileName, string libraryName)
+    {
+        var select = page.GetByLabel($"Sammlung für {fileName}");
+        await select.SelectOptionAsync(new SelectOptionValue { Label = libraryName });
+        await Expect(select.Locator("option:checked")).ToHaveTextAsync(libraryName);
+    }
+
     internal static async Task OpenNewConversationAsync(IPage page)
     {
         await GotoAsync(page, "/chat");
@@ -47,6 +63,8 @@ internal static partial class UiHelpers
             await scope.SelectOptionAsync(new SelectOptionValue { Label = "alle Dokumente" });
             await Expect(page.Locator(".sessions li.active .session-library")).ToHaveCountAsync(0);
         }
+
+        await page.GetByLabel("Suche").SelectOptionAsync(new SelectOptionValue { Label = "kombiniert" });
     }
 
     internal static async Task AskAsync(IPage page, string question)

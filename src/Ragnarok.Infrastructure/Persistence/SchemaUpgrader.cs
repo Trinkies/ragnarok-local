@@ -25,26 +25,34 @@ public static class SchemaUpgrader
 
         await AddLibraryColumnAsync(db, "Documents", ct);
         await AddLibraryColumnAsync(db, "ChatSessions", ct);
+
+        // Version 3: search mode per conversation.
+        await AddColumnAsync(db, "ChatSessions", "SearchMode", "TEXT NOT NULL DEFAULT 'Hybrid'", ct);
     }
 
     private static async Task AddLibraryColumnAsync(AppDbContext db, string table, CancellationToken ct)
     {
+        if (await AddColumnAsync(db, table, "LibraryId", """TEXT NULL REFERENCES "Libraries" ("Id") ON DELETE SET NULL""", ct))
+        {
+            await ExecuteAsync(db, $"""CREATE INDEX IF NOT EXISTS "IX_{table}_LibraryId" ON "{table}" ("LibraryId");""", ct);
+        }
+    }
+
+    /// <summary>Adds the column if it is missing. Returns true if it was added.</summary>
+    private static async Task<bool> AddColumnAsync(AppDbContext db, string table, string column, string definition, CancellationToken ct)
+    {
         var exists = await db.Database
-            .SqlQuery<int>($"SELECT COUNT(*) AS \"Value\" FROM pragma_table_info({table}) WHERE name = 'LibraryId'")
+            .SqlQuery<int>($"SELECT COUNT(*) AS \"Value\" FROM pragma_table_info({table}) WHERE name = {column}")
             .SingleAsync(ct);
         if (exists > 0)
         {
-            return;
+            return false;
         }
 
-        // Table names come from the fixed list above, never from input.
-#pragma warning disable EF1002 // Identifiers cannot be passed as SQL parameters.
-        await db.Database.ExecuteSqlRawAsync(
-            $"""
-            ALTER TABLE "{table}" ADD COLUMN "LibraryId" TEXT NULL REFERENCES "Libraries" ("Id") ON DELETE SET NULL;
-            CREATE INDEX IF NOT EXISTS "IX_{table}_LibraryId" ON "{table}" ("LibraryId");
-            """,
-            ct);
-#pragma warning restore EF1002
+        await ExecuteAsync(db, $"""ALTER TABLE "{table}" ADD COLUMN "{column}" {definition};""", ct);
+        return true;
     }
+
+    // Identifiers cannot be SQL parameters; they come from the fixed calls above, never from input.
+    private static Task ExecuteAsync(AppDbContext db, string sql, CancellationToken ct) => db.Database.ExecuteSqlRawAsync(sql, ct);
 }

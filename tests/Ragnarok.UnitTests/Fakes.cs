@@ -100,6 +100,24 @@ internal sealed class FakeVectorStore : IVectorStore
         return Task.FromResult(hits);
     }
 
+    public IReadOnlyList<SearchHit> KeywordHits { get; set; } = [];
+
+    public SparseVector? LastKeywordQuery { get; private set; }
+
+    public int KeywordSearches { get; private set; }
+
+    public Task<IReadOnlyList<SearchHit>> SearchKeywordsAsync(
+        SparseVector query, int topK, IReadOnlyCollection<Guid>? documentIds, CancellationToken ct)
+    {
+        KeywordSearches++;
+        LastKeywordQuery = query;
+        LastDocumentFilter = documentIds;
+        IReadOnlyList<SearchHit> hits = documentIds is null
+            ? KeywordHits
+            : KeywordHits.Where(h => documentIds.Contains(h.Payload.DocumentId)).ToList();
+        return Task.FromResult(hits);
+    }
+
     public Task DeleteByDocumentAsync(Guid documentId, CancellationToken ct)
     {
         DeletedDocuments.Add(documentId);

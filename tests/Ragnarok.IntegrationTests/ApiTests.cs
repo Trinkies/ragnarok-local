@@ -248,6 +248,10 @@ internal sealed class ApiFakes
             }
         }
 
+        public Task<IReadOnlyList<SearchHit>> SearchKeywordsAsync(
+            SparseVector query, int topK, IReadOnlyCollection<Guid>? documentIds, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<SearchHit>>([]);
+
         public Task EnsureCollectionAsync(int vectorSize, CancellationToken ct) => Task.CompletedTask;
 
         public Task UpsertAsync(IReadOnlyList<VectorRecord> records, CancellationToken ct) => Task.CompletedTask;

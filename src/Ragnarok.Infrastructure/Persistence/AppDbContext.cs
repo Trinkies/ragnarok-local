@@ -43,6 +43,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(s => s.Title).HasMaxLength(ChatSession.MaxTitleLength).IsRequired();
             e.HasIndex(s => s.UpdatedAtUtc);
             e.HasIndex(s => s.LibraryId);
+            e.Property(s => s.SearchMode).HasConversion<string>().HasMaxLength(16);
             e.HasOne<Library>().WithMany().HasForeignKey(s => s.LibraryId).OnDelete(DeleteBehavior.SetNull);
             e.HasMany(s => s.Messages)
                 .WithOne()

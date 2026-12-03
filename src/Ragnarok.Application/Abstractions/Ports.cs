@@ -39,6 +39,13 @@ public interface IVectorStore
     Task<IReadOnlyList<SearchHit>> SearchAsync(
         float[] queryVector, int topK, float minScore, IReadOnlyCollection<Guid>? documentIds, CancellationToken ct);
 
+    /// <summary>
+    /// Lexical search over the keyword vectors (see <c>KeywordEncoder</c>). Scores are not comparable with
+    /// cosine scores; only the order counts.
+    /// </summary>
+    Task<IReadOnlyList<SearchHit>> SearchKeywordsAsync(
+        SparseVector query, int topK, IReadOnlyCollection<Guid>? documentIds, CancellationToken ct);
+
     Task DeleteByDocumentAsync(Guid documentId, CancellationToken ct);
 
     /// <summary>

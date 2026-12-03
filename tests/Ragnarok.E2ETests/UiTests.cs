@@ -111,11 +111,10 @@ public sealed class UiTests(BrowserFixture fixture)
             await EnsureSamplesIngestedAsync(page, Manual, Scan, Garden);
             var name = "Gartenhaus " + Guid.NewGuid().ToString("N")[..6];
 
-            await page.GetByLabel("Name der neuen Sammlung").FillAsync(name);
-            await page.GetByRole(AriaRole.Button, new() { Name = "Sammlung anlegen" }).ClickAsync();
+            await CreateLibraryAsync(page, name);
             var library = page.Locator(".library-list li").Filter(new() { HasText = name });
             await Expect(library).ToContainTextAsync("0 Dokumente");
-            await page.GetByLabel($"Sammlung für {Garden}").SelectOptionAsync(new SelectOptionValue { Label = name });
+            await AssignLibraryAsync(page, Garden, name);
             await Expect(library).ToContainTextAsync("1 Dokument");
 
             await OpenNewConversationAsync(page);
@@ -138,6 +137,33 @@ public sealed class UiTests(BrowserFixture fixture)
         finally
         {
             await BrowserFixture.CloseAsync(page, nameof(Library_LimitsConversationToItsDocuments));
+        }
+    }
+
+    [E2EFact]
+    public async Task KeywordSearch_FindsExactTermWithoutEmbedding()
+    {
+        var page = await fixture.NewPageAsync(nameof(KeywordSearch_FindsExactTermWithoutEmbedding));
+        try
+        {
+            await EnsureSamplesIngestedAsync(page, Manual, Scan);
+            await OpenNewConversationAsync(page);
+            var mode = page.GetByLabel("Suche");
+            await mode.SelectOptionAsync(new SelectOptionValue { Label = "nach Stichwörtern" });
+
+            // "Härtegrad" appears only in the scanned protocol (via OCR).
+            await AskAsync(page, "Härtegrad gemessen");
+            await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Senden" })).ToBeVisibleAsync(new() { Timeout = 60_000 });
+            var answer = page.Locator("article.message.assistant").Last;
+            await Expect(answer.Locator("details.sources")).ToContainTextAsync(Scan);
+
+            await page.ReloadAsync();
+            await Expect(page.Locator(".shell[data-interactive=true]")).ToBeAttachedAsync();
+            await Expect(mode.Locator("option:checked")).ToHaveTextAsync("nach Stichwörtern");
+        }
+        finally
+        {
+            await BrowserFixture.CloseAsync(page, nameof(KeywordSearch_FindsExactTermWithoutEmbedding));
         }
     }
 
