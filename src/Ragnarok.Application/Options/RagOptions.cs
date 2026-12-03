@@ -36,7 +36,7 @@ public sealed class RagOptions
     public float MaxScoreGap { get; set; } = 0.1f;
 
     /// <summary>How many of the top keyword hits may come back after the relative cut-off (0 = keywords only re-order).</summary>
-    public int KeywordRescue { get; set; } = 1;
+    public int KeywordRescue { get; set; } = 2;
 
     /// <summary>Upper bound for retrieved context plus history, in characters.</summary>
     public int MaxContextChars { get; set; } = 12000;
