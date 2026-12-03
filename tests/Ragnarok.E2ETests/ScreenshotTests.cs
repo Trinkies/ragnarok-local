@@ -36,11 +36,17 @@ public sealed class ScreenshotTests(BrowserFixture fixture)
             await page.SetViewportSizeAsync(1366, 860);
 
             await EnsureSamplesIngestedAsync(page, Manual, Scan, Garden);
+            const string coffee = "Kaffeevollautomat K3";
+            await CreateLibraryAsync(page, coffee);
+            await AssignLibraryAsync(page, Manual, coffee);
+            await AssignLibraryAsync(page, Scan, coffee);
+            await AssignLibraryAsync(page, Garden, await CreateLibraryAsync(page, "Gartenhaus"));
             await page.ScreenshotAsync(new() { Path = Path.Combine(target, "documents.png") });
 
             await OpenNewConversationAsync(page);
+            await page.GetByLabel("Durchsucht").SelectOptionAsync(new SelectOptionValue { Label = $"{coffee} (2)" });
             await AskAndWaitAsync(page, "Wie oft muss der Nordlicht K3 entkalkt werden?");
-            await AskAndWaitAsync(page, "Welcher Wasserhärtegrad wurde laut Wartungsprotokoll gemessen?");
+            await AskAndWaitAsync(page, "Wann wurde die K3 zuletzt gewartet?");
 
             // Show what retrieval searched for the last answer, next to the cited source.
             await page.Locator("article.message.assistant").Last.Locator("details.searched summary").ClickAsync();

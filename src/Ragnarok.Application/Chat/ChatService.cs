@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Ragnarok.Application.Abstractions;
+using Ragnarok.Application.Ingestion;
 using Ragnarok.Application.Options;
 using Ragnarok.Domain;
 
