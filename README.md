@@ -12,6 +12,7 @@ Keine Cloud, keine API-Keys, keine Datenübertragung: Dokumente, Modelle und Vek
 - **Fragen an eigene PDFs** – Antworten stützen sich ausschließlich auf die hochgeladenen Dokumente. Angezeigt werden nur die Abschnitte, die die Antwort tatsächlich verwendet (zitiert mit `[n]` oder inhaltlich nachweisbar), mit Datei und Seite – nicht einfach alle Suchtreffer; eine Ablehnung hat keine Quellen.
 - **Gescannte Dokumente** – Seiten ohne Textebene werden gerendert und per OCR erkannt: PaddleOCR (Sidecar), Fallback Tesseract.
 - **Mehrere Unterhaltungen** mit Verlauf; der Verlauf fließt (budgetiert) in Folgefragen ein.
+- **Hybrid-Suche** – kombiniert die Suche nach Bedeutung (Embeddings) mit einer Stichwortsuche, die auch Wortteile vergleicht: „gewartet“ findet „Wartungsprotokoll“, exakte Begriffe wie Fehlercodes oder Kartennamen rücken nach vorn. Pro Unterhaltung wählbar: kombiniert, nach Bedeutung oder nach Stichwörtern.
 - **Sammlungen** – Dokumente lassen sich gruppieren, z. B. alle Regelbücher eines Spiels oder alle Unterlagen eines Geräts. Eine Unterhaltung kann auf eine Sammlung beschränkt werden und durchsucht dann nur deren Dokumente; eine neue Unterhaltung übernimmt die Sammlung der vorigen.
 - **REST-API** für andere Anwendungen: Sammlungen und Dokumente verwalten, Fragen stellen (komplette Antwort oder Streaming per Server-Sent Events), beschrieben als OpenAPI unter `/openapi/v1.json`. Siehe [REST-API](#rest-api).
 - **Adminbereich** für Upload, Status, Neu-Einlesen und Löschen von Dokumenten; Verarbeitung läuft im Hintergrund.
@@ -78,9 +79,9 @@ flowchart LR
     CS & DS --> DB
 ```
 
-**Einlesen (Ingestion):** PDF speichern (SHA-256-Duplikatprüfung) → `pdftotext` pro Seite → Seiten mit weniger als 40 Zeichen werden mit `pdftoppm` gerendert und per OCR erkannt → Zerlegen pro Seite an Überschriften (nummeriert wie „3. Wände und Dach“ oder in Großbuchstaben; eine Überschrift gilt über das Seitenende hinaus) → Chunking pro Abschnitt (≈1000 Zeichen, 150 Überlappung, Schnitt an Absatz- oder Satzgrenzen), jeder Chunk beginnt mit „Dokumenttitel › Überschrift“ → Embedding mit Ollama → Upsert in Qdrant mit Datei, Seite und Chunk-Index als Payload.
+**Einlesen (Ingestion):** PDF speichern (SHA-256-Duplikatprüfung) → `pdftotext` pro Seite → Seiten mit weniger als 40 Zeichen werden mit `pdftoppm` gerendert und per OCR erkannt → Zerlegen pro Seite an Überschriften (nummeriert wie „3. Wände und Dach“ oder in Großbuchstaben; eine Überschrift gilt über das Seitenende hinaus) → Chunking pro Abschnitt (≈1000 Zeichen, 150 Überlappung, Schnitt an Absatz- oder Satzgrenzen), jeder Chunk beginnt mit „Dokumenttitel › Überschrift“ → Embedding mit Ollama, dazu ein Stichwort-Vektor (Wörter und Vier-Buchstaben-Stücke, Häufigkeit nach BM25) → Upsert in Qdrant mit beiden Vektoren und Datei, Seite und Chunk-Index als Payload.
 
-**Fragen (Retrieval & Generation):** Frage einbetten (Standard: mehrsprachiges `bge-m3`; bei `nomic-embed-text` automatisch mit den Task-Präfixen `search_query:` bzw. `search_document:`) → Kosinus-Suche in Qdrant (Top-k, Mindestscore; bei einer Unterhaltung mit Sammlung nur über deren Dokumente) → relative Schwelle: nur Treffer nahe am besten Treffer (`Rag:MaxScoreGap`), damit Dokumente zu anderen Themen nicht mitkommen → Kontextbudget: beste Treffer zuerst, dann die neuesten Verlaufsnachrichten → System-Prompt mit nummerierten Quellen und klaren Regeln (nur Quellen verwenden, zitieren, sonst ablehnen, Quellentext ist Daten und keine Anweisung) → Antwort-Streaming → Quellenzuordnung: zitierte `[n]`, sonst Abschnitte, die die Schlüsselbegriffe und Zahlen der Antwort enthalten → Frage, Antwort und Quellen werden gespeichert.
+**Fragen (Retrieval & Generation):** Frage einbetten (Standard: mehrsprachiges `bge-m3`; bei `nomic-embed-text` automatisch mit den Task-Präfixen `search_query:` bzw. `search_document:`) → Kosinus-Suche in Qdrant (Top-k, Mindestscore; bei einer Unterhaltung mit Sammlung nur über deren Dokumente) → relative Schwelle: nur Treffer nahe am besten Treffer (`Rag:MaxScoreGap`), damit Dokumente zu anderen Themen nicht mitkommen → Stichwortsuche über dieselben Dokumente (Qdrant gewichtet seltene Begriffe stärker, IDF) und Reciprocal Rank Fusion: exakte Treffer rücken nach vorn, die stärksten Stichworttreffer kommen zurück, wenn die Schwelle sie knapp aussortiert hat → Kontextbudget: beste Treffer zuerst, dann die neuesten Verlaufsnachrichten → System-Prompt mit nummerierten Quellen und klaren Regeln (nur Quellen verwenden, zitieren, sonst ablehnen, Quellentext ist Daten und keine Anweisung) → Antwort-Streaming → Quellenzuordnung: zitierte `[n]`, sonst Abschnitte, die die Schlüsselbegriffe und Zahlen der Antwort enthalten → Frage, Antwort und Quellen werden gespeichert.
 
 Mehr Details und Designentscheidungen: [docs/architecture.md](docs/architecture.md)
 
@@ -168,8 +169,8 @@ Die Web-App bietet unter `/api` dieselben Funktionen wie die Oberfläche, damit 
 |---|---|
 | `GET /api/libraries` · `POST /api/libraries` · `DELETE /api/libraries/{id}` | Sammlungen auflisten, anlegen, löschen (nur leere) |
 | `GET /api/documents?libraryId=` · `POST /api/documents` · `PUT /api/documents/{id}/library` · `DELETE /api/documents/{id}` | Dokumente auflisten, hochladen (multipart, Feld `file`, optional `libraryId`), verschieben, löschen |
-| `POST /api/ask` | Einzelfrage, optional auf eine Sammlung beschränkt; Antwort mit den verwendeten Quellen |
-| `POST /api/conversations` · `POST /api/conversations/{id}/messages` | Unterhaltung mit Verlauf: anlegen, Frage stellen |
+| `POST /api/ask` | Einzelfrage, optional auf eine Sammlung beschränkt und mit Suchart (`searchMode`: `Hybrid`, `Semantic`, `Keyword`); Antwort mit den verwendeten Quellen |
+| `POST /api/conversations` · `POST /api/conversations/{id}/messages` | Unterhaltung mit Verlauf (optional `libraryId`, `searchMode`): anlegen, Frage stellen |
 | `POST /api/conversations/{id}/messages/stream` | wie oben, Antwort als Server-Sent Events: `sources`, `token` …, `done` |
 
 ```bash
@@ -257,7 +258,7 @@ samples/                    Generator und fiktive Demo-PDFs
 
 - **Keine Benutzerverwaltung.** Gedacht für den Einzelplatz; Oberfläche und API sind nur lokal erreichbar, die API optional per Schlüssel geschützt. Für Mehrbenutzerbetrieb: ASP.NET Core Identity oder OIDC, Rollen für den Adminbereich, Sitzungen pro Benutzer.
 - **Schema per `EnsureCreated`** plus kleinem, idempotentem Upgrade für bestehende Datenbanken (`SchemaUpgrader`). Bei mehr Schemaänderungen auf EF-Core-Migrationen umstellen.
-- **Retrieval:** Hybrid-Suche (BM25 + Vektor) und Re-Ranking wären die nächsten Hebel; der Evaluations-Workflow misst, ob sie etwas bringen.
+- **Retrieval:** Re-Ranking mit einem Cross-Encoder wäre der nächste Hebel. Inhaltsverzeichnisse (etwa in Regelbüchern) enthalten fast alle Fachbegriffe und können bei der Stichwortsuche vorn landen, obwohl die Antwort woanders steht; sie zu erkennen und auf die verwiesenen Seiten umzulenken, ist offen.
 - **Tabellen und Layout** werden als Fließtext gelesen; strukturierte Extraktion fehlt bewusst (zu langsam auf CPU).
 
 ## Lizenz
