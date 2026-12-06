@@ -72,7 +72,8 @@
 
       @foreach (var message in _messages)
       {
-        <MessageView Role="message.Role" Content="@message.Content" Sources="message.Sources" />
+        <MessageView Role="message.Role" Content="@message.Content" Sources="message.Sources"
+                     MessageId="message.Id" Rating="message.Rating" OnRate="rating => RateAsync(message.Id, rating)" />
       }
 
       @if (_busy)
@@ -255,6 +256,14 @@
     {
       await Sessions.SetLibraryAsync(sessionId, ParseLibraryId(_libraryId), CancellationToken.None);
       _sessions = await Sessions.ListAsync(CancellationToken.None);
+    }
+  }
+
+  private async Task RateAsync(Guid messageId, AnswerRating? rating)
+  {
+    if (await Sessions.RateAsync(messageId, rating, CancellationToken.None))
+    {
+      _messages = _messages.Select(m => m.Id == messageId ? m with { Rating = rating } : m).ToList();
     }
   }
 

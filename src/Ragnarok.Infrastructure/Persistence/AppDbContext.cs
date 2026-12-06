@@ -55,6 +55,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             e.HasKey(m => m.Id);
             e.Property(m => m.Role).HasConversion<string>().HasMaxLength(20);
+            e.Property(m => m.Rating).HasConversion<string>().HasMaxLength(16);
             e.Property(m => m.Content).IsRequired();
             e.HasIndex(m => new { m.ChatSessionId, m.CreatedAtUtc });
         });

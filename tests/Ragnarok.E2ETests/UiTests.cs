@@ -103,6 +103,36 @@ public sealed class UiTests(BrowserFixture fixture)
     }
 
     [E2EFact]
+    public async Task Feedback_RatedAnswerAppearsOnFeedbackPage()
+    {
+        var page = await fixture.NewPageAsync(nameof(Feedback_RatedAnswerAppearsOnFeedbackPage));
+        try
+        {
+            await EnsureSamplesIngestedAsync(page);
+            await OpenNewConversationAsync(page);
+            var question = "Welcher Härtegrad wurde gemessen? (" + Guid.NewGuid().ToString("N")[..6] + ")";
+
+            await AskAsync(page, question);
+            await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Senden" })).ToBeVisibleAsync(new() { Timeout = 60_000 });
+            var helpful = page.Locator("article.message.assistant").Last.GetByRole(AriaRole.Button, new() { Name = "Hilfreich", Exact = true });
+            await helpful.ClickAsync();
+            await Expect(helpful).ToHaveAttributeAsync("aria-pressed", "true");
+
+            await page.GetByRole(AriaRole.Link, new() { Name = "Feedback" }).ClickAsync();
+            var row = page.Locator("table.feedback tr").Filter(new() { HasText = question });
+            await Expect(row).ToContainTextAsync("hilfreich");
+            await Expect(row).ToContainTextAsync(Scan);
+
+            var download = await page.APIRequest.GetAsync(BrowserFixture.BaseUrl + "/admin/feedback/eval-cases.json");
+            Assert.Contains(question, await download.TextAsync(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            await BrowserFixture.CloseAsync(page, nameof(Feedback_RatedAnswerAppearsOnFeedbackPage));
+        }
+    }
+
+    [E2EFact]
     public async Task Library_LimitsConversationToItsDocuments()
     {
         var page = await fixture.NewPageAsync(nameof(Library_LimitsConversationToItsDocuments));

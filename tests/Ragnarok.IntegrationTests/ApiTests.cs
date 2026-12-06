@@ -120,6 +120,30 @@ public sealed class ApiTests : IClassFixture<WebAppFactory>, IDisposable
     }
 
     [Fact]
+    public async Task Rating_AppearsInFeedbackAndEvalCaseDrafts()
+    {
+        using var client = _factory.CreateClient();
+        _fakes.Vectors.Hits = [Hit(Guid.NewGuid(), "Der Tank fasst 1,8 Liter.", 0.9f)];
+        var question = "Wie viel fasst der Tank? " + Guid.NewGuid().ToString("N")[..6];
+        var answer = await (await client.PostAsJsonAsync(U("/api/ask"), new { question })).Content.ReadFromJsonAsync<JsonElement>();
+        var messageId = answer.GetProperty("messageId").GetGuid();
+
+        var rated = await client.PutAsJsonAsync(U($"/api/messages/{messageId}/rating"), new { rating = "Helpful" });
+        var unknown = await client.PutAsJsonAsync(U($"/api/messages/{Guid.NewGuid()}/rating"), new { rating = "Helpful" });
+        var feedback = await client.GetStringAsync(U("/api/feedback"));
+        var download = await client.GetAsync(U("/admin/feedback/eval-cases.json"));
+        var drafts = await download.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.NoContent, rated.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Contains(question, feedback, StringComparison.Ordinal);
+        Assert.Contains("\"rating\":\"Helpful\"", feedback, StringComparison.Ordinal);
+        Assert.Equal("attachment", download.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Contains(question, drafts, StringComparison.Ordinal);
+        Assert.Contains("\"expectedSource\": \"d.pdf\"", drafts, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task InvalidRequests_ReturnClientErrors()
     {
         using var client = _factory.CreateClient();

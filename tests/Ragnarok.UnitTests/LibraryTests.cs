@@ -183,6 +183,10 @@ public sealed class LibraryTests : IDisposable
                 INSERT INTO "Documents" VALUES ('8A6F3C1E-0000-0000-0000-000000000001', 'alt.pdf', 'x.pdf', 'abc', 1, 'Ready',
                     1, 0, 1, NULL, '2026-01-01 00:00:00', NULL);
                 INSERT INTO "ChatSessions" VALUES ('8A6F3C1E-0000-0000-0000-000000000002', 'Alt', '2026-01-01 00:00:00', '2026-01-01 00:00:00');
+                CREATE TABLE "ChatMessages" ("Id" TEXT NOT NULL PRIMARY KEY, "ChatSessionId" TEXT NOT NULL, "Role" TEXT NOT NULL,
+                    "Content" TEXT NOT NULL, "SourcesJson" TEXT NULL, "CreatedAtUtc" TEXT NOT NULL);
+                INSERT INTO "ChatMessages" VALUES ('8A6F3C1E-0000-0000-0000-000000000003', '8A6F3C1E-0000-0000-0000-000000000002',
+                    'Assistant', 'Alte Antwort', NULL, '2026-01-01 00:00:00');
                 """;
             await create.ExecuteNonQueryAsync();
         }
@@ -202,6 +206,8 @@ public sealed class LibraryTests : IDisposable
         var session = await db.ChatSessions.AsNoTracking().SingleAsync();
         Assert.Null(session.LibraryId);
         Assert.Equal(SearchMode.Hybrid, session.SearchMode); // version 3: existing conversations search combined
+        var message = await db.ChatMessages.AsNoTracking().SingleAsync();
+        Assert.Null(message.Rating); // version 4: feedback columns, existing answers unrated
     }
 
     private LibraryService Libraries() => new(_db, TimeProvider.System);

@@ -112,3 +112,9 @@ select, input[type=text], .inline-form input { font: inherit; padding: .4rem .5r
 .scope { display: flex; gap: .5rem; align-items: center; padding: .6rem 1.25rem; border-bottom: 1px solid var(--border); font-size: .9rem; }
 .scope label { display: flex; gap: .5rem; align-items: center; color: var(--muted); }
 .sessions li .session-library { display: block; font-size: .75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+
+/* Feedback on answers */
+.rating { display: flex; gap: .4rem; margin-top: .5rem; }
+.rating button { font: inherit; font-size: .8rem; padding: .2rem .6rem; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); color: var(--muted); cursor: pointer; }
+.rating button.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.feedback td.answer { max-width: 32rem; white-space: pre-wrap; }
