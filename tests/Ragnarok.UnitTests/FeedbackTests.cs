@@ -100,7 +100,11 @@ public sealed class FeedbackTests : IDisposable
             new[] { new SourceRef(1, Guid.NewGuid(), file, 1, 0.8f, "Text", Cited: true) }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         var answerMessage = new ChatMessage
         {
-            ChatSessionId = sessionId, Role = ChatRole.Assistant, Content = answer, SourcesJson = sources, CreatedAtUtc = at.AddSeconds(5),
+            ChatSessionId = sessionId,
+            Role = ChatRole.Assistant,
+            Content = answer,
+            SourcesJson = sources,
+            CreatedAtUtc = at.AddSeconds(5),
         };
         await using var db = _db.Create();
         db.ChatMessages.Add(new ChatMessage { ChatSessionId = sessionId, Role = ChatRole.User, Content = question, CreatedAtUtc = at });
