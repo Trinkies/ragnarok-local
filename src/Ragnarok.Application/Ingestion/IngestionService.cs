@@ -94,6 +94,7 @@ public sealed class IngestionService(
             }
 
             documentTitle ??= SectionSplitter.DocumentTitle(text, document.FileName);
+            text = TableOfContents.RemoveEntries(text);
 
             (var chunks, carriedHeading) = ChunkPage(text, documentTitle, carriedHeading);
             foreach (var chunk in chunks)
