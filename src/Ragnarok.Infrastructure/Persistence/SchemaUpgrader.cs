@@ -28,6 +28,10 @@ public static class SchemaUpgrader
 
         // Version 3: search mode per conversation.
         await AddColumnAsync(db, "ChatSessions", "SearchMode", "TEXT NOT NULL DEFAULT 'Hybrid'", ct);
+
+        // Version 4: feedback on answers.
+        await AddColumnAsync(db, "ChatMessages", "Rating", "TEXT NULL", ct);
+        await AddColumnAsync(db, "ChatMessages", "RatedAtUtc", "TEXT NULL", ct);
     }
 
     private static async Task AddLibraryColumnAsync(AppDbContext db, string table, CancellationToken ct)

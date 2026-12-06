@@ -14,6 +14,7 @@ Keine Cloud, keine API-Keys, keine Datenübertragung: Dokumente, Modelle und Vek
 - **Mehrere Unterhaltungen** mit Verlauf; der Verlauf fließt (budgetiert) in Folgefragen ein.
 - **Hybrid-Suche** – kombiniert die Suche nach Bedeutung (Embeddings) mit einer Stichwortsuche, die auch Wortteile vergleicht: „gewartet“ findet „Wartungsprotokoll“, exakte Begriffe wie Fehlercodes oder Kartennamen rücken nach vorn. Pro Unterhaltung wählbar: kombiniert, nach Bedeutung oder nach Stichwörtern.
 - **Sammlungen** – Dokumente lassen sich gruppieren, z. B. alle Regelbücher eines Spiels oder alle Unterlagen eines Geräts. Eine Unterhaltung kann auf eine Sammlung beschränkt werden und durchsucht dann nur deren Dokumente; eine neue Unterhaltung übernimmt die Sammlung der vorigen.
+- **Feedback pro Antwort** – „Hilfreich“ / „Nicht hilfreich“ unter jeder Antwort. Die Seite *Feedback* sammelt die Bewertungen und exportiert sie als Entwurf im Format des Fragenkatalogs: Erfahrungen aus der Nutzung werden zu Testfällen der Evaluation.
 - **REST-API** für andere Anwendungen: Sammlungen und Dokumente verwalten, Fragen stellen (komplette Antwort oder Streaming per Server-Sent Events), beschrieben als OpenAPI unter `/openapi/v1.json`. Siehe [REST-API](#rest-api).
 - **Adminbereich** für Upload, Status, Neu-Einlesen und Löschen von Dokumenten; Verarbeitung läuft im Hintergrund.
 - **Streaming** der Antwort Token für Token; die Quellen erscheinen schon vor dem ersten Token.
@@ -174,6 +175,7 @@ Die Web-App bietet unter `/api` dieselben Funktionen wie die Oberfläche, damit 
 | `POST /api/ask` | Einzelfrage, optional auf eine Sammlung beschränkt und mit Suchart (`searchMode`: `Hybrid`, `Semantic`, `Keyword`); Antwort mit den verwendeten Quellen |
 | `POST /api/conversations` · `POST /api/conversations/{id}/messages` | Unterhaltung mit Verlauf (optional `libraryId`, `searchMode`): anlegen, Frage stellen |
 | `POST /api/conversations/{id}/messages/stream` | wie oben, Antwort als Server-Sent Events: `sources`, `token` …, `done` |
+| `PUT /api/messages/{id}/rating` · `GET /api/feedback` · `GET /api/feedback/eval-cases` | Antwort bewerten (`Helpful`, `NotHelpful`, `null`), Bewertungen abrufen, als Fragenkatalog-Entwurf exportieren |
 
 ```bash
 # Sammlung anlegen, PDF hineinladen, Frage stellen

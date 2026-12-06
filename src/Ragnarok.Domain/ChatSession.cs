@@ -47,6 +47,11 @@ public sealed class ChatMessage
     public string? SourcesJson { get; set; }
 
     public DateTime CreatedAtUtc { get; init; } = DateTime.UtcNow;
+
+    /// <summary>Feedback on an assistant answer; null if not rated.</summary>
+    public AnswerRating? Rating { get; set; }
+
+    public DateTime? RatedAtUtc { get; set; }
 }
 
 public enum ChatRole

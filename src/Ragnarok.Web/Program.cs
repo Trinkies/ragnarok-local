@@ -53,6 +53,7 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
 
 app.MapOpenApi();
 app.MapRagnarokApi(app.Configuration.GetValue("Upload:MaxFileSizeMb", 100));
+app.MapFeedbackDownload();
 
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 

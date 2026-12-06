@@ -8,7 +8,8 @@ namespace Ragnarok.Application.Chat;
 public sealed record ChatSessionDto(
     Guid Id, string Title, DateTime UpdatedAtUtc, Guid? LibraryId = null, SearchMode SearchMode = SearchMode.Hybrid);
 
-public sealed record ChatMessageDto(Guid Id, ChatRole Role, string Content, IReadOnlyList<SourceRef> Sources, DateTime CreatedAtUtc);
+public sealed record ChatMessageDto(
+    Guid Id, ChatRole Role, string Content, IReadOnlyList<SourceRef> Sources, DateTime CreatedAtUtc, AnswerRating? Rating = null);
 
 /// <summary>Manages the list of conversations shown in the sidebar.</summary>
 public sealed class ChatSessionService(IAppDbContextFactory dbFactory, TimeProvider clock)
@@ -99,8 +100,24 @@ public sealed class ChatSessionService(IAppDbContextFactory dbFactory, TimeProvi
             .ToListAsync(ct);
 
         return rows
-            .Select(m => new ChatMessageDto(m.Id, m.Role, m.Content, ParseSources(m.SourcesJson), m.CreatedAtUtc))
+            .Select(m => new ChatMessageDto(m.Id, m.Role, m.Content, ParseSources(m.SourcesJson), m.CreatedAtUtc, m.Rating))
             .ToList();
+    }
+
+    /// <summary>Rates an assistant answer; null removes the rating. Returns false for unknown or user messages.</summary>
+    public async Task<bool> RateAsync(Guid messageId, AnswerRating? rating, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateAsync(ct);
+        var message = await db.ChatMessages.SingleOrDefaultAsync(m => m.Id == messageId && m.Role == ChatRole.Assistant, ct);
+        if (message is null)
+        {
+            return false;
+        }
+
+        message.Rating = rating;
+        message.RatedAtUtc = rating is null ? null : clock.GetUtcNow().UtcDateTime;
+        await db.SaveChangesAsync(ct);
+        return true;
     }
 
     public async Task DeleteAsync(Guid sessionId, CancellationToken ct)
@@ -116,7 +133,7 @@ public sealed class ChatSessionService(IAppDbContextFactory dbFactory, TimeProvi
         await db.SaveChangesAsync(ct);
     }
 
-    private static IReadOnlyList<SourceRef> ParseSources(string? json)
+    internal static IReadOnlyList<SourceRef> ParseSources(string? json)
     {
         if (string.IsNullOrEmpty(json))
         {

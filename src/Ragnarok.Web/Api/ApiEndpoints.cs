@@ -1,9 +1,12 @@
 using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Ragnarok.Application.Chat;
+using Ragnarok.Application.Feedback;
 using Ragnarok.Application.Ingestion;
 using Ragnarok.Application.Libraries;
 using Ragnarok.Domain;
@@ -16,6 +19,9 @@ public sealed record CreateLibraryRequest(string Name);
 public sealed record CreateConversationRequest(Guid? LibraryId, SearchMode? SearchMode = null);
 
 public sealed record AssignLibraryRequest(Guid? LibraryId);
+
+/// <summary>Helpful, NotHelpful, or null to remove the rating.</summary>
+public sealed record RateRequest(AnswerRating? Rating);
 
 public sealed record ConversationResponse(Guid Id, Guid? LibraryId, SearchMode SearchMode);
 
@@ -31,6 +37,13 @@ public sealed record AnswerResponse(Guid ConversationId, Guid MessageId, string 
 public static class ApiEndpoints
 {
     public const string CorsPolicy = "api";
+
+    // Readable download: indented, umlauts as they are.
+    private static readonly JsonSerializerOptions ExportJson = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     public static IEndpointRouteBuilder MapRagnarokApi(this IEndpointRouteBuilder app, int maxUploadMb)
     {
@@ -67,10 +80,34 @@ public static class ApiEndpoints
         conversations.MapPost("/{id:guid}/messages/stream", StreamAsync)
             .WithSummary("Asks a question and streams the answer as server-sent events: sources, token…, done.");
 
+        api.MapPut("/messages/{id:guid}/rating", async (Guid id, RateRequest body, ChatSessionService sessions, CancellationToken ct) =>
+                await sessions.RateAsync(id, body.Rating, ct) ? Results.NoContent() : Results.NotFound())
+            .WithTags("Feedback")
+            .WithSummary("Rates an answer (Helpful, NotHelpful, null removes the rating).");
+        api.MapGet("/feedback", (FeedbackService service, CancellationToken ct) => service.ListAsync(ct))
+            .WithTags("Feedback")
+            .WithSummary("Rated answers with their questions, newest first.");
+        api.MapGet("/feedback/eval-cases", async (FeedbackService service, CancellationToken ct) =>
+                FeedbackService.ToEvalCases(await service.ListAsync(ct)))
+            .WithTags("Feedback")
+            .WithSummary("Rated answers as drafts for the evaluation question set (format of tests/e2e/eval-set.json).");
+
         api.MapPost("/ask", AskAsync)
             .WithTags("Conversations")
             .WithSummary("One-shot question: starts a new conversation (optionally in a library) and returns the answer.");
 
+        return app;
+    }
+
+    /// <summary>Download for the feedback page; outside /api so the browser link works without an API key.</summary>
+    public static IEndpointRouteBuilder MapFeedbackDownload(this IEndpointRouteBuilder app)
+    {
+        app.MapGet("/admin/feedback/eval-cases.json", async (FeedbackService service, HttpContext http, CancellationToken ct) =>
+        {
+            var drafts = FeedbackService.ToEvalCases(await service.ListAsync(ct));
+            http.Response.Headers.ContentDisposition = "attachment; filename=eval-cases.json";
+            return TypedResults.Text(JsonSerializer.Serialize(drafts, ExportJson), "application/json; charset=utf-8");
+        }).ExcludeFromDescription();
         return app;
     }
 

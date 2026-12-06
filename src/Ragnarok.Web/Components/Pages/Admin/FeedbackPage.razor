@@ -1,0 +1,63 @@
+@page "/admin/feedback"
+@inject FeedbackService FeedbackService
+
+<PageTitle>Feedback – ragnarok·local</PageTitle>
+
+<h1>Feedback</h1>
+<p class="muted">
+  Bewertete Antworten aus dem Chat. Hilfreiche Antworten werden zu Regressionsfällen, nicht hilfreiche zu Fällen,
+  die behoben werden sollen. Der Entwurf hat das Format von <code>tests/e2e/eval-set.json</code>; vor der Übernahme
+  die Hinweise im Feld <code>note</code> abarbeiten.
+</p>
+
+<p>
+  <a class="btn" href="admin/feedback/eval-cases.json" download="eval-cases.json">Als Fragenkatalog-Entwurf herunterladen</a>
+</p>
+
+@if (_entries is null)
+{
+  <p class="muted">Lade …</p>
+}
+else if (_entries.Count == 0)
+{
+  <p class="muted">Noch keine bewerteten Antworten. Im Chat unter jeder Antwort „Hilfreich“ oder „Nicht hilfreich“ wählen.</p>
+}
+else
+{
+  <p>@_entries.Count(e => e.Rating == AnswerRating.Helpful) hilfreich, @_entries.Count(e => e.Rating == AnswerRating.NotHelpful) nicht hilfreich</p>
+  <table class="documents feedback">
+    <thead>
+      <tr>
+        <th>Bewertet</th>
+        <th>Bewertung</th>
+        <th>Frage</th>
+        <th>Antwort</th>
+        <th>Quellen</th>
+        <th>Sammlung</th>
+      </tr>
+    </thead>
+    <tbody>
+      @foreach (var entry in _entries)
+      {
+        <tr>
+          <td>@entry.RatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm", System.Globalization.CultureInfo.GetCultureInfo("de-DE"))</td>
+          <td>
+            <span class="status @(entry.Rating == AnswerRating.Helpful ? "ready" : "failed")">
+              @(entry.Rating == AnswerRating.Helpful ? "hilfreich" : "nicht hilfreich")
+            </span>
+          </td>
+          <td><a href="@($"chat/{entry.ConversationId}")">@entry.Question</a></td>
+          <td class="answer">@entry.Answer</td>
+          <td>@string.Join(", ", entry.CitedSources.Select(s => $"{s.FileName} S. {s.PageNumber}"))</td>
+          <td>@(entry.LibraryName ?? "–")</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+}
+
+@code {
+  private IReadOnlyList<FeedbackEntry>? _entries;
+
+  protected override async Task OnInitializedAsync() => _entries = await FeedbackService.ListAsync(CancellationToken.None);
+}

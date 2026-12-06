@@ -33,6 +33,19 @@
     </details>
   }
 
+  @if (Role == ChatRole.Assistant && !IsStreaming && MessageId is not null)
+  {
+    @* Ratings feed the evaluation question set (page "Feedback"). Clicking the active button removes the rating. *@
+    <div class="rating" role="group" aria-label="Antwort bewerten">
+      <button type="button" class="@(Rating == AnswerRating.Helpful ? "active" : null)"
+              aria-pressed="@(Rating == AnswerRating.Helpful ? "true" : "false")"
+              @onclick="() => RateAsync(AnswerRating.Helpful)">Hilfreich</button>
+      <button type="button" class="@(Rating == AnswerRating.NotHelpful ? "active" : null)"
+              aria-pressed="@(Rating == AnswerRating.NotHelpful ? "true" : "false")"
+              @onclick="() => RateAsync(AnswerRating.NotHelpful)">Nicht hilfreich</button>
+    </div>
+  }
+
   @if (!IsStreaming && Sources.Count > 0)
   {
     @* Transparency: everything retrieval put into the prompt, cited or not. *@
@@ -56,6 +69,15 @@
   [Parameter] public IReadOnlyList<SourceRef> Sources { get; set; } = [];
 
   [Parameter] public bool IsStreaming { get; set; }
+
+  /// <summary>Id of a stored answer; rating buttons are shown only for stored answers.</summary>
+  [Parameter] public Guid? MessageId { get; set; }
+
+  [Parameter] public AnswerRating? Rating { get; set; }
+
+  [Parameter] public EventCallback<AnswerRating?> OnRate { get; set; }
+
+  private Task RateAsync(AnswerRating rating) => OnRate.InvokeAsync(Rating == rating ? null : rating);
 
   private IReadOnlyList<SourceRef> CitedSources => Sources.Where(s => s.Cited).ToList();
 }
