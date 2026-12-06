@@ -46,7 +46,8 @@ public sealed class ScreenshotTests(BrowserFixture fixture)
             await OpenNewConversationAsync(page);
             await page.GetByLabel("Durchsucht").SelectOptionAsync(new SelectOptionValue { Label = $"{coffee} (2)" });
             await AskAndWaitAsync(page, "Wie oft muss der Nordlicht K3 entkalkt werden?");
-            await AskAndWaitAsync(page, "Wann wurde die K3 zuletzt gewartet?");
+            // A question the small CPU model answers reliably; the README shows the screenshot as is.
+            await AskAndWaitAsync(page, "Welcher Wasserhärtegrad wurde laut Wartungsprotokoll gemessen?");
 
             // Show what retrieval searched for the last answer, next to the cited source.
             await page.Locator("article.message.assistant").Last.Locator("details.searched summary").ClickAsync();
