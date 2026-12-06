@@ -6,11 +6,16 @@
 - nordlicht-k3-handbuch.pdf     text PDF  -> exercised by Poppler (pdftotext)
 - wartungsprotokoll-scan.pdf    image-only PDF, slightly rotated and noisy -> exercised by OCR
 - gartenhaus-fjordblick.pdf     text PDF on an unrelated topic -> tests that answers stay on topic
+- fjordhaven-rules.pdf          English board game rulebook with a table of contents -> German questions
+                                about an English source, and a contents page full of keywords
+
+    python samples/generate_samples.py fjordhaven-rules.pdf    # build only one file
 """
 
 from __future__ import annotations
 
 import random
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -202,8 +207,87 @@ def build_garden(path: Path) -> None:
                       author="ragnarok-local demo").build(story)
 
 
+RULES_TITLE = "Fjordhaven Traders – Rules of Play"
+
+# Unnumbered entries with dot leaders, as in many rulebooks: not headings, but a page full of keywords.
+RULES_CONTENTS = [
+    ("Overview and Components", 2),
+    ("Setup", 2),
+    ("Playing a Round", 3),
+    ("Action Phase", 3),
+    ("Storm Phase", 3),
+    ("Actions", 3),
+    ("The Market", 4),
+    ("End of the Game and Scoring", 4),
+    ("Rules Clarifications", 4),
+]
+
+RULES = [
+    ("1. Overview and Components", [
+        "Fjordhaven Traders is a fictional trading game for 2 to 4 players aged 10 and up. "
+        "A game takes about 45 minutes. Players run small harbours, load goods and buy ships.",
+        "Components: 1 game board, 4 harbour boards, 60 goods cubes in four colours (fish, timber, wool and amber), "
+        "40 coins, 24 ship cards and 1 storm die.",
+    ]),
+    ("2. Setup", [
+        "Each player takes a harbour board, 3 coins and one goods cube of each colour.",
+        "Shuffle the ship cards and place four of them face up next to the board as the market row. "
+        "The youngest player becomes the start player.",
+    ]),
+    ("3. Playing a Round", [
+        "A round consists of three phases: the action phase, the market phase and the storm phase.",
+        "In the action phase each player, beginning with the start player, takes exactly two actions. "
+        "The same action may be taken twice in one turn.",
+        "In the storm phase the start player rolls the storm die. On a storm symbol every player must discard "
+        "one goods cube of their choice, unless their harbour is repaired.",
+    ]),
+    ("4. Actions", [
+        "Load: take two goods cubes of one colour from the supply.",
+        "Sail: deliver goods to a ship card you own and receive the coins shown on the card.",
+        "Buy a ship: pay the cost printed on a ship card from the market row and place it in front of you.",
+        "Repair: pay 1 coin to protect your harbour from the next storm.",
+    ]),
+    ("5. The Market", [
+        "At the end of each round discard the leftmost ship card of the market row and refill the row to four cards. "
+        "If the ship deck is empty, shuffle the discarded ship cards to form a new deck.",
+    ]),
+    ("6. End of the Game and Scoring", [
+        "The game ends after the round in which a player owns five ship cards, or after round 12 at the latest.",
+        "Each coin is worth 1 point, each ship card 3 points and each set of four different goods 5 points. "
+        "The player with the most points wins. In case of a tie, the player with more coins wins.",
+    ]),
+    ("7. Rules Clarifications", [
+        "Coins are not limited; if they run out, use any substitute.",
+        "A player may hold at most 12 goods cubes. Excess cubes must be discarded at the end of the action phase.",
+    ]),
+]
+
+
+def build_rules(path: Path) -> None:
+    styles = getSampleStyleSheet()
+    story = [Paragraph(RULES_TITLE, styles["Title"]), Spacer(1, 0.3 * cm),
+             Paragraph("Fictional demo document for ragnarok-local. All rules are made up.", styles["Italic"]),
+             Spacer(1, 0.8 * cm), Paragraph("Contents", styles["Heading2"])]
+    for entry, page in RULES_CONTENTS:
+        story.append(Paragraph(f"{entry} {'.' * (70 - len(entry))} {page}", styles["BodyText"]))
+    story.append(PageBreak())
+    for title, body in RULES:
+        story.append(Paragraph(title, styles["Heading1"]))
+        story += [Paragraph(p, styles["BodyText"]) for p in body]
+        story.append(Spacer(1, 0.6 * cm))
+        if title.startswith(("2.", "4.")):
+            story.append(PageBreak())
+    SimpleDocTemplate(str(path), pagesize=A4, title=RULES_TITLE, author="ragnarok-local demo").build(story)
+
+
+BUILDERS = {
+    "nordlicht-k3-handbuch.pdf": build_manual,
+    "wartungsprotokoll-scan.pdf": build_scan,
+    "gartenhaus-fjordblick.pdf": build_garden,
+    "fjordhaven-rules.pdf": build_rules,
+}
+
 if __name__ == "__main__":
-    build_manual(HERE / "nordlicht-k3-handbuch.pdf")
-    build_scan(HERE / "wartungsprotokoll-scan.pdf")
-    build_garden(HERE / "gartenhaus-fjordblick.pdf")
-    print("samples written")
+    for name in sys.argv[1:] or BUILDERS:
+        BUILDERS[name](HERE / name)
+        print(f"written {name}")
