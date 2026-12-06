@@ -19,11 +19,13 @@ public sealed class RealModelFactAttribute : FactAttribute
 }
 
 /// <param name="ForbiddenSources">Documents on other topics that must not even be retrieved for this question.</param>
+/// <param name="ExpectedPage">If set, the cited source must also be this page (catches citing a table of contents).</param>
 public sealed record EvalCase(
     string Question,
     string? ExpectedSource,
     IReadOnlyList<string> AnswerContainsAny,
-    IReadOnlyList<string>? ForbiddenSources = null);
+    IReadOnlyList<string>? ForbiddenSources = null,
+    int? ExpectedPage = null);
 
 /// <param name="Sources">Cited sources shown under the answer.</param>
 /// <param name="Searched">Every chunk retrieval put into the prompt ("durchsucht").</param>
@@ -35,7 +37,8 @@ public sealed record EvalResult(EvalCase Case, string Answer, IReadOnlyList<stri
     /// </summary>
     public bool RetrievalHit => Case.ExpectedSource is null
         ? Sources.Count == 0
-        : Sources.Any(s => s.Contains(Case.ExpectedSource, StringComparison.Ordinal));
+        : Sources.Any(s => s.Contains(Case.ExpectedSource, StringComparison.Ordinal) &&
+                           (Case.ExpectedPage is not { } page || s.EndsWith($"S. {page}", StringComparison.Ordinal)));
 
     public bool AnswerCorrect => Case.AnswerContainsAny.Any(a => Answer.Contains(a, StringComparison.OrdinalIgnoreCase));
 
@@ -67,7 +70,7 @@ public sealed class RealModelEvaluationTests(BrowserFixture fixture, ITestOutput
         var page = await fixture.NewPageAsync(nameof(EvaluationSet_MeetsQualityThresholds));
         try
         {
-            await EnsureSamplesIngestedAsync(page, Manual, Scan, Garden);
+            await EnsureSamplesIngestedAsync(page, Manual, Scan, Garden, Rules);
             foreach (var evalCase in cases)
             {
                 results.Add(await AskAndCollectAsync(page, evalCase));
@@ -153,7 +156,7 @@ public sealed class RealModelEvaluationTests(BrowserFixture fixture, ITestOutput
             }
 
             sb.AppendLine(CultureInfo.InvariantCulture,
-                $"| {r.Case.Question} | {r.Case.ExpectedSource ?? "(keine, Ablehnung erwartet)"} | {retrievalMark} | {(r.AnswerCorrect ? "✅" : "❌")} | {PurityMark(r)} | {r.Duration.TotalSeconds:0} s | {string.Join("; ", r.Sources)} | {string.Join("; ", r.Searched)} | {answer} |");
+                $"| {r.Case.Question} | {(r.Case.ExpectedSource is null ? "(keine, Ablehnung erwartet)" : r.Case.ExpectedSource + (r.Case.ExpectedPage is { } p ? $", S. {p}" : string.Empty))} | {retrievalMark} | {(r.AnswerCorrect ? "✅" : "❌")} | {PurityMark(r)} | {r.Duration.TotalSeconds:0} s | {string.Join("; ", r.Sources)} | {string.Join("; ", r.Searched)} | {answer} |");
         }
 
         Directory.CreateDirectory(BrowserFixture.ArtifactDirectory);

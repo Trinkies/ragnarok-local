@@ -13,7 +13,7 @@ public sealed class RagOptions
     /// part of the embedding fingerprint, so a change re-indexes all documents.
     /// </summary>
     public string IndexProfile() =>
-        $"sections-v{Ingestion.SectionSplitter.Version}/keywords-v{Ingestion.KeywordEncoder.Version}/{ChunkSize}/{ChunkOverlap}/{MinChunkLength}";
+        $"sections-v{Ingestion.SectionSplitter.Version}/keywords-v{Ingestion.KeywordEncoder.Version}/toc-v{Ingestion.TableOfContents.Version}/{ChunkSize}/{ChunkOverlap}/{MinChunkLength}";
 
     /// <summary>Characters repeated between neighbouring chunks so sentences at the border are not lost.</summary>
     public int ChunkOverlap { get; set; } = 150;

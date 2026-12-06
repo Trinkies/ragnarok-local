@@ -56,6 +56,20 @@ public sealed class IngestionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task IngestAsync_ContentsPage_IsNotIndexedAsContent()
+    {
+        var id = await AddDocumentAsync();
+        const string contents = "Rules of Play\nContents\nSetup ........ 2\nPlaying a Round ........ 2\nActions ........ 2\nScoring ........ 2";
+        const string rules = "1. Setup\nEach player takes a harbour board, three coins and one goods cube of each colour.";
+        var service = CreateService(new FakePdf(contents, rules), []);
+
+        await service.IngestAsync(id, CancellationToken.None);
+
+        Assert.DoesNotContain(_vectors.Records, r => r.Payload.Text.Contains("Scoring", StringComparison.Ordinal));
+        Assert.Contains(_vectors.Records, r => r.Payload.PageNumber == 2 && r.Payload.Text.StartsWith("Rules of Play › 1. Setup", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task IngestAsync_ScannedPage_UsesFirstOcrEngineThatReturnsText()
     {
         var id = await AddDocumentAsync();
