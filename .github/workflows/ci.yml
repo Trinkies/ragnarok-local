@@ -17,6 +17,21 @@ jobs:
   dotnet:
     name: Build & test (.NET)
     runs-on: ubuntu-latest
+    # Throwaway database for the PostgreSQL tests; trust auth, so no password in the repository.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_POSTGRES: Host=localhost;Username=postgres;Database=postgres
     steps:
       - uses: actions/checkout@v7
 

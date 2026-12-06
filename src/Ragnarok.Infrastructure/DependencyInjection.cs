@@ -74,9 +74,19 @@ public static class DependencyInjection
 
     private static void AddPersistence(IServiceCollection services, IConfiguration configuration)
     {
-        // Resolved lazily so test hosts and environment variables can override the data directory.
+        services.Configure<DatabaseOptions>(configuration.GetSection(DatabaseOptions.SectionName));
+
+        // Resolved lazily so test hosts and environment variables can override provider and data directory.
         services.AddPooledDbContextFactory<AppDbContext>((sp, o) =>
         {
+            if (sp.GetRequiredService<IOptions<DatabaseOptions>>().Value.Provider == DatabaseProvider.PostgreSql)
+            {
+                var postgres = configuration.GetConnectionString("Postgres")
+                    ?? throw new InvalidOperationException("Database:Provider is PostgreSql, but ConnectionStrings:Postgres is not set.");
+                o.UseNpgsql(postgres);
+                return;
+            }
+
             var dataDirectory = sp.GetRequiredService<IOptions<StorageOptions>>().Value.DataDirectory;
             var connectionString = configuration.GetConnectionString("Default")
                 ?? $"Data Source={Path.Combine(dataDirectory, "ragnarok.db")}";

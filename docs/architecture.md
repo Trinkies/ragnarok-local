@@ -21,7 +21,7 @@ sequenceDiagram
     participant C as ChatService
     participant O as Ollama
     participant Q as Qdrant
-    participant D as SQLite
+    participant D as SQLite / PostgreSQL
     U->>C: Frage
     C->>D: Frage speichern, Verlauf und Sammlung laden
     C->>O: Embedding der Frage
@@ -39,7 +39,7 @@ sequenceDiagram
 |---|---|---|
 | LLM-Laufzeit | Ollama über REST | Einfache Modellverwaltung, CPU und GPU, kein Cloud-Zugriff. |
 | Vektordatenbank | Qdrant über REST | Payload-Filter (Löschen pro Dokument), Score-Threshold, eigener Container. REST statt gRPC-SDK hält die Abhängigkeiten klein und ist gut stubbar. |
-| Metadaten | SQLite + EF Core | Kein Passwort, keine weitere Infrastruktur; Provider austauschbar. `DateTime` (UTC) statt `DateTimeOffset`, weil SQLite danach nicht sortieren kann. |
+| Metadaten | SQLite + EF Core, wahlweise PostgreSQL | SQLite: kein Passwort, keine weitere Infrastruktur. PostgreSQL per `Database:Provider` für gemeinsam genutzte Installationen; dasselbe Modell, kein providerspezifischer Code außer dem Schema-Upgrade, das nur für SQLite-Bestände nötig ist. `DateTime` (UTC) statt `DateTimeOffset`, weil SQLite danach nicht sortieren kann; PostgreSQL speichert es als `timestamptz`. |
 | Text aus PDF | Poppler `pdftotext -layout` | Robust, schnell, behält Spaltenreihenfolge; Seiten per Form Feed getrennt → exakte Seitenzitate. |
 | OCR | PaddleOCR als Sidecar, Tesseract als Fallback | PaddleOCR erkennt Scans und Fotos deutlich besser, braucht aber Python. Tesseract läuft im Web-Container und springt ein, wenn der Sidecar fehlt. Die Layout-Pipeline (PP-Structure) ist auf CPU zu langsam und bewusst nicht im Einsatz. |
 | Chunking | pro Seite und Abschnitt, ≈1000 Zeichen, 150 Überlappung | Chunks überschreiten nie eine Seitengrenze, dadurch stimmen die Zitate. Nummerierte Überschriften („3. Wände und Dach“, „2.1 …“) und Zeilen in Großbuchstaben beginnen einen neuen Abschnitt, damit ein Chunk nicht zwei Themen mischt (Dach und Garantie). Innerhalb eines Abschnitts Schnitte bevorzugt an Absatz-, dann Satz-, dann Wortgrenzen. |
@@ -51,7 +51,7 @@ sequenceDiagram
 | Prompt | nummerierte Quellen, Zitierpflicht, feste Ablehnung | Reduziert Halluzinationen und macht Antworten prüfbar. Quellentext wird als Daten markiert (Prompt-Injection aus PDFs). |
 | Hintergrundverarbeitung | `Channel<Guid>` + `BackgroundService` | Upload antwortet sofort; ein Dokument nach dem anderen, damit Chat-Antworten nicht ausgebremst werden. Unfertige Dokumente werden nach einem Neustart erneut eingereiht. |
 | Wechsel des Embedding-Modells | wird erkannt und abgelehnt | `EnsureCollectionAsync` vergleicht die Vektorgröße und fordert ein Neu-Einlesen statt still falscher Treffer. |
-| Sammlungen | Filter auf die Dokument-IDs der Sammlung (`match any` auf `document_id`) | Die Zuordnung steht nur in SQLite. Ein Dokument in eine andere Sammlung zu verschieben, ist deshalb ein Datenbank-Update ohne neues Embedding; der Filter nutzt den vorhandenen Keyword-Index. Für Sammlungen mit Tausenden Dokumenten wäre die Sammlungs-ID in der Payload günstiger. |
+| Sammlungen | Filter auf die Dokument-IDs der Sammlung (`match any` auf `document_id`) | Die Zuordnung steht nur in der Datenbank. Ein Dokument in eine andere Sammlung zu verschieben, ist deshalb ein Datenbank-Update ohne neues Embedding; der Filter nutzt den vorhandenen Keyword-Index. Für Sammlungen mit Tausenden Dokumenten wäre die Sammlungs-ID in der Payload günstiger. |
 | Leere Sammlung | keine Suche, Modell lehnt ab | Eine Unterhaltung auf eine leere Sammlung bekommt keine Quellen, statt still auf alle Dokumente auszuweichen. |
 | REST-API | Minimal APIs im Web-Projekt über denselben Use Cases | Keine eigene Logik: Oberfläche und API verhalten sich gleich. Fragen als komplette Antwort oder als Server-Sent Events (Quellen, Tokens, Abschluss). Ohne Schlüssel nur lokal erreichbar; mit `Api:Key` ist der Header `X-Api-Key` Pflicht. |
 | Schema-Änderungen | `EnsureCreated` + `SchemaUpgrader` | `EnsureCreated` ändert bestehende Datenbanken nie. Ergänzungen (z. B. Sammlungen) prüft und ergänzt ein kleiner, idempotenter Schritt beim Start. |

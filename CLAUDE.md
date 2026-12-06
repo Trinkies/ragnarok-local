@@ -5,7 +5,7 @@ this file explains the intent so the rules also apply where no hook looks.
 
 ## What this is
 A fully local RAG chatbot for PDF documents: Blazor Server UI, Ollama (chat + embeddings),
-Qdrant (vectors), Poppler (text extraction), PaddleOCR + Tesseract (scanned pages), SQLite (metadata).
+Qdrant (vectors), Poppler (text extraction), PaddleOCR + Tesseract (scanned pages), SQLite or PostgreSQL (metadata).
 **Nothing may call a cloud service at runtime.** That is the product's core promise.
 
 ## Commands
@@ -14,6 +14,7 @@ Qdrant (vectors), Poppler (text extraction), PaddleOCR + Tesseract (scanned page
 - Unit tests only (fast): `dotnet test tests/Ragnarok.UnitTests`
 - UI tests (needs Docker): `docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml up -d --build --wait web qdrant fake-ollama`, then `E2E_BASE_URL=http://localhost:8080 dotnet test tests/Ragnarok.E2ETests`
 - RAG evaluation with real models (slow): workflow "E2E with real models" (nightly, or Actions → Run workflow). Locally: full stack up, then `E2E_BASE_URL=http://localhost:8080 E2E_REAL_MODELS=1 dotnet test tests/Ragnarok.E2ETests --filter RealModelEvaluationTests`; report in `TestResults/playwright/eval-report.md`
+- PostgreSQL tests (skipped otherwise): `TEST_POSTGRES="Host=localhost;Username=postgres;Database=postgres" dotnet test tests/Ragnarok.IntegrationTests --filter PostgresTests`
 - Hook tests: `bash tests/hooks/test-hooks.sh`
 - Sidecar tests: `cd services/paddleocr && python -m pytest`
 - Run everything: `docker compose up -d --build` → http://localhost:8080

@@ -6,6 +6,7 @@
     <!-- HttpClientFactory, hosted services, health checks, options binding. -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Ragnarok.UnitTests" />
