@@ -59,7 +59,7 @@ flowchart LR
         Q[(Ingestion-Queue)]
         W[IngestionWorker]
         IS[IngestionService]
-        DB[(SQLite<br/>Sessions · Metadaten)]
+        DB[(SQLite oder PostgreSQL<br/>Sessions · Metadaten)]
         P[Poppler<br/>pdftotext · pdftoppm]
         T[Tesseract]
     end
@@ -164,6 +164,17 @@ $env:E2E_BASE_URL = "http://localhost:8080"; $env:E2E_REAL_MODELS = "1"
 dotnet test tests/Ragnarok.E2ETests --filter RealModelEvaluationTests   # Bericht: TestResults/playwright/eval-report.md
 ```
 
+### PostgreSQL statt SQLite
+
+Standard ist eine SQLite-Datei im Datenverzeichnis, ohne weitere Installation. Für gemeinsam genutzte oder größere Installationen speichert die App Dokumente, Sammlungen und Unterhaltungen auch in PostgreSQL; die Vektoren bleiben in Qdrant.
+
+```powershell
+# in .env: POSTGRES_PASSWORD=<selbst wählen>
+docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --build
+```
+
+PostgreSQL läuft dann als eigener Container mit eigenem Volume und ist nur im Compose-Netz erreichbar. Mit nativem Ollama kommt `-f docker-compose.host-ollama.yml` dazu. Ohne Docker: `Database:Provider=PostgreSql` und `ConnectionStrings:Postgres` setzen. Die CI führt die PostgreSQL-Tests gegen einen echten PostgreSQL-Container aus; lokal laufen sie, wenn `TEST_POSTGRES` eine Verbindungszeichenfolge enthält.
+
 ### REST-API
 
 Die Web-App bietet unter `/api` dieselben Funktionen wie die Oberfläche, damit andere Anwendungen den Chatbot einbinden können (z. B. eine Regel-Auskunft auf einer Spiele-Website). Die vollständige Beschreibung liegt als OpenAPI-Dokument unter <http://localhost:8080/openapi/v1.json>.
@@ -233,7 +244,7 @@ Prüfen: `& "$poppler\pdftotext.exe" -v` und `& $env:Ocr__TesseractPath --list-l
 src/
   Ragnarok.Domain           Entitäten (Document, Library, ChatSession, ChatMessage) – keine Abhängigkeiten
   Ragnarok.Application      Use Cases, Ports, Chunking, Kontextbudget, Prompt
-  Ragnarok.Infrastructure   Ollama, Qdrant, Poppler, Tesseract, PaddleOCR, EF Core SQLite, Hintergrund-Worker
+  Ragnarok.Infrastructure   Ollama, Qdrant, Poppler, Tesseract, PaddleOCR, EF Core (SQLite, PostgreSQL), Hintergrund-Worker
   Ragnarok.Web              Blazor-Oberfläche, REST-API, Composition Root, Health Checks
 services/paddleocr          Python-Sidecar (FastAPI) für PaddleOCR
 tests/

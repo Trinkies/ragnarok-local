@@ -8,7 +8,7 @@ namespace Ragnarok.Web;
 internal static class DatabaseInitializer
 {
     /// <summary>
-    /// Creates the data directory and the SQLite schema.
+    /// Creates the data directory (uploaded PDFs) and the database schema (SQLite or PostgreSQL).
     /// EnsureCreated keeps the demo at "one command"; <see cref="SchemaUpgrader"/> adds what later versions need to existing databases.
     /// </summary>
     public static async Task InitializeAsync(IServiceProvider services, StorageOptions storage)

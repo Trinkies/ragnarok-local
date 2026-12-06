@@ -11,6 +11,13 @@ public static class SchemaUpgrader
 {
     public static async Task UpgradeAsync(AppDbContext db, CancellationToken ct)
     {
+        // PostgreSQL support starts with the current schema, so there are no old PostgreSQL databases to
+        // upgrade yet. A later schema change needs a PostgreSQL step here too (or EF Core migrations).
+        if (!db.Database.IsSqlite())
+        {
+            return;
+        }
+
         // Version 2: libraries ("Sammlungen").
         await db.Database.ExecuteSqlRawAsync(
             """
