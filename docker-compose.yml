@@ -45,7 +45,8 @@ services:
       retries: 10
     restart: unless-stopped
 
-  # Pulls the models once; later starts only check that they are present.
+  # Pulls missing models; later starts only check that they are present (ollama show), so a start
+  # needs no internet. A plain `ollama pull` would ask the registry every time and fail offline.
   ollama-init:
     image: ollama/ollama:0.40.19
     depends_on:
@@ -55,7 +56,10 @@ services:
       OLLAMA_HOST: http://ollama:11434
     entrypoint: ["/bin/sh", "-c"]
     command:
-      - ollama pull ${CHAT_MODEL:-llama3.2} && ollama pull ${EMBEDDING_MODEL:-bge-m3}
+      - >-
+        for model in ${CHAT_MODEL:-llama3.2} ${EMBEDDING_MODEL:-bge-m3}; do
+        ollama show "$$model" > /dev/null 2>&1 || ollama pull "$$model" || exit 1;
+        done
     restart: "no"
 
   qdrant:
