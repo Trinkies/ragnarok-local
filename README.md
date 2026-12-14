@@ -4,6 +4,7 @@
 Keine Cloud, keine API-Keys: Dokumente, Fragen, Antworten und Vektoren verlassen den eigenen Rechner nicht. Ins Netz geht es nur beim Einrichten – um Container-Images und Modellgewichte herunterzuladen; die Qdrant-Telemetrie ist abgeschaltet.
 
 [![CI](https://github.com/Trinkies/ragnarok-local/actions/workflows/ci.yml/badge.svg)](https://github.com/Trinkies/ragnarok-local/actions/workflows/ci.yml)
+[![Offline operation](https://github.com/Trinkies/ragnarok-local/actions/workflows/offline.yml/badge.svg)](https://github.com/Trinkies/ragnarok-local/actions/workflows/offline.yml)
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
