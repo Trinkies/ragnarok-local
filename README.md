@@ -1,7 +1,7 @@
 # ragnarok-local
 
 **Ein vollständig lokaler KI-Chatbot für eigene PDF-Dokumente – Retrieval-Augmented Generation mit .NET, Ollama und Qdrant.**
-Keine Cloud, keine API-Keys, keine Datenübertragung: Dokumente, Modelle und Vektoren bleiben auf dem eigenen Rechner.
+Keine Cloud, keine API-Keys: Dokumente, Fragen, Antworten und Vektoren verlassen den eigenen Rechner nicht. Ins Netz geht es nur beim Einrichten – um Container-Images und Modellgewichte herunterzuladen; die Qdrant-Telemetrie ist abgeschaltet.
 
 [![CI](https://github.com/Trinkies/ragnarok-local/actions/workflows/ci.yml/badge.svg)](https://github.com/Trinkies/ragnarok-local/actions/workflows/ci.yml)
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
@@ -9,7 +9,7 @@ Keine Cloud, keine API-Keys, keine Datenübertragung: Dokumente, Modelle und Vek
 
 ## Was es kann
 
-- **Fragen an eigene PDFs** – Antworten stützen sich ausschließlich auf die hochgeladenen Dokumente. Angezeigt werden nur die Abschnitte, die die Antwort tatsächlich verwendet (zitiert mit `[n]` oder inhaltlich nachweisbar), mit Datei und Seite – nicht einfach alle Suchtreffer; eine Ablehnung hat keine Quellen.
+- **Fragen an eigene PDFs** – Antworten stützen sich ausschließlich auf die hochgeladenen Dokumente. Angezeigt werden die Abschnitte, auf die sich die Antwort beruft, mit Datei und Seite – nicht einfach alle Suchtreffer: die vom Modell mit `[n]` zitierten Quellen, und fehlen Zitate, die Abschnitte, die die meisten Schlüsselbegriffe und Zahlen der Antwort enthalten. Ob eine Quelle die Aussage inhaltlich trägt, wird nicht geprüft (siehe [Grenzen](#grenzen-und-nächste-schritte)); eine Ablehnung hat keine Quellen.
 - **Gescannte Dokumente** – Seiten ohne Textebene werden gerendert und per OCR erkannt: PaddleOCR (Sidecar), Fallback Tesseract.
 - **Mehrere Unterhaltungen** mit Verlauf; der Verlauf fließt (budgetiert) in Folgefragen ein.
 - **Hybrid-Suche** – kombiniert die Suche nach Bedeutung (Embeddings) mit einer Stichwortsuche, die auch Wortteile vergleicht: „gewartet“ findet „Wartungsprotokoll“, exakte Begriffe wie Fehlercodes oder Kartennamen rücken nach vorn. Pro Unterhaltung wählbar: kombiniert, nach Bedeutung oder nach Stichwörtern.
@@ -198,7 +198,7 @@ curl -s -X POST localhost:8080/api/ask -H "Content-Type: application/json" \
   -d '{"question":"Welche Dachneigung hat das Gartenhaus?","libraryId":"<id>"}'
 ```
 
-**Zugriff:** Die Ports sind nur an `127.0.0.1` gebunden; ohne weitere Einstellung kann nur dieser Rechner die API aufrufen. Bevor der Port im Netz erreichbar wird, in `.env` einen Schlüssel setzen (`API_KEY=…`); jede Anfrage braucht dann den Header `X-Api-Key`. Soll eine Website die API direkt aus dem Browser aufrufen, deren Adresse als `API_ALLOWED_ORIGIN` eintragen (CORS).
+**Zugriff:** Die Ports sind nur an `127.0.0.1` gebunden; ohne weitere Einstellung kann nur dieser Rechner die API aufrufen. Bevor der Port im Netz erreichbar wird, in `.env` einen Schlüssel setzen (`API_KEY=…`); jede Anfrage braucht dann den Header `X-Api-Key`. Soll eine Website die API direkt aus dem Browser aufrufen, deren Adresse als `API_ALLOWED_ORIGIN` eintragen (CORS). Der Schlüssel schützt nur die Routen unter `/api`, **nicht** die Weboberfläche mit Adminbereich und Feedback-Export – diese hat keine Anmeldung. Den Web-Port deshalb nicht ins Netz freigeben, sondern höchstens über einen Reverse-Proxy mit eigener Authentifizierung.
 
 ### Entwicklung ohne Docker für die Web-App
 
@@ -273,8 +273,9 @@ samples/                    Generator und fiktive Demo-PDFs
 
 ## Grenzen und nächste Schritte
 
-- **Keine Benutzerverwaltung.** Gedacht für den Einzelplatz; Oberfläche und API sind nur lokal erreichbar, die API optional per Schlüssel geschützt. Für Mehrbenutzerbetrieb: ASP.NET Core Identity oder OIDC, Rollen für den Adminbereich, Sitzungen pro Benutzer.
+- **Keine Benutzerverwaltung.** Gedacht für den Einzelplatz; Oberfläche und API sind nur lokal erreichbar, die API optional per Schlüssel geschützt – die Oberfläche selbst nicht. Für Mehrbenutzerbetrieb: ASP.NET Core Identity oder OIDC, Rollen für den Adminbereich, Sitzungen pro Benutzer.
 - **Schema per `EnsureCreated`** plus kleinem, idempotentem Upgrade für bestehende Datenbanken (`SchemaUpgrader`). Bei mehr Schemaänderungen auf EF-Core-Migrationen umstellen.
+- **Quellenzuordnung ist eine Heuristik.** Zitate `[n]` werden nur auf gültige Nummern geprüft, nicht darauf, ob der Abschnitt die Aussage stützt; ohne Zitate entscheidet die Überlappung der Schlüsselbegriffe. Nächster Schritt: satzweiser Abgleich per Embedding-Ähnlichkeit oder Entailment-Prüfung.
 - **Retrieval:** Re-Ranking mit einem Cross-Encoder wäre der nächste Hebel. Inhaltsverzeichnisse (etwa in Regelbüchern) enthalten fast alle Fachbegriffe und können bei der Stichwortsuche vorn landen, obwohl die Antwort woanders steht; sie zu erkennen und auf die verwiesenen Seiten umzulenken, ist offen.
 - **Tabellen und Layout** werden als Fließtext gelesen; strukturierte Extraktion fehlt bewusst (zu langsam auf CPU).
 

@@ -60,6 +60,9 @@ services:
 
   qdrant:
     image: qdrant/qdrant:v1.20.2
+    environment:
+      # The official image sends anonymized usage statistics by default; nothing leaves this machine.
+      QDRANT__TELEMETRY_DISABLED: "true"
     volumes:
       - qdrant:/qdrant/storage
     ports:
