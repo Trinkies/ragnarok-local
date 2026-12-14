@@ -1,0 +1,10 @@
+# Offline check: the complete stack on a network without any route to the internet.
+#
+# Run the stack online once first (it downloads models and OCR weights into the volumes), then:
+#   tests/offline/offline-smoke.sh
+#
+# Published ports do not work on an internal network, so the script talks to the app with
+# `docker compose exec web curl …` from inside the network.
+networks:
+  default:
+    internal: true

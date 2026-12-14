@@ -1,0 +1,67 @@
+# Proves the core promise "nothing calls a cloud service at runtime": the stack is started online once
+# (downloads images, models and OCR weights), then restarted on a network without internet access and
+# must still ingest a scanned PDF with PaddleOCR and answer a question with sources.
+name: Offline operation
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  # Whenever something changes that could add a network call at start or runtime.
+  pull_request:
+    paths:
+      - docker-compose.yml
+      - Dockerfile
+      - services/paddleocr/**
+      - tests/offline/**
+      - .github/workflows/offline.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offline
+  cancel-in-progress: false
+
+jobs:
+  offline:
+    name: Start, ingest and answer without internet
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      # PaddleOCR image plus Ollama models need ~15 GB (see e2e-real-models.yml).
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
+                      /usr/share/swift /usr/local/share/boost /usr/local/share/powershell/Modules/Az* || true
+          docker image prune -af > /dev/null
+          df -h /
+
+      - uses: actions/checkout@v7
+
+      - name: Start full stack online once (pulls models and OCR weights)
+        run: |
+          for attempt in 1 2 3; do
+            docker compose build && break
+            [ "$attempt" = 3 ] && exit 1
+            echo "Build attempt $attempt failed, retrying in 120 s"; sleep 120
+          done
+          docker compose up -d
+
+      - name: Wait until models and OCR weights are in place
+        run: |
+          for i in $(seq 1 120); do
+            status=$(curl -fsS http://localhost:8080/health/ready 2>/dev/null | jq -r .status 2>/dev/null || echo starting)
+            echo "$(date +%T) $status"
+            [ "$status" = "Healthy" ] && exit 0
+            sleep 10
+          done
+          docker compose ps -a
+          exit 1
+
+      - name: Restart offline and ask
+        run: bash tests/offline/offline-smoke.sh
+
+      - name: Container logs
+        if: failure()
+        run: docker compose logs --no-color --tail 200 web paddleocr ollama ollama-init qdrant
