@@ -93,6 +93,11 @@ public sealed class IngestionService(
                 }
             }
 
+            if (!isOcr)
+            {
+                text = ColumnLayout.Reorder(text);
+            }
+
             documentTitle ??= SectionSplitter.DocumentTitle(text, document.FileName);
             text = TableOfContents.RemoveEntries(text);
 

@@ -70,6 +70,26 @@ public sealed class IngestionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task IngestAsync_TwoColumnPage_KeepsEachColumnTogether()
+    {
+        var id = await AddDocumentAsync();
+        const string page = """
+            Aufbau: Legt den Spielplan in die Mitte.        Fraktionen: Es gibt die Silbermark,
+            Mischt die Karten und legt sie bereit.          den Moorbund, die Glutwacht und die
+            Jede Person nimmt drei Karten auf die Hand.     Nebelkrone. Erweiterungen bringen die
+            Wer zuletzt eine Burg sah, beginnt das Spiel.   Salzfahrer und den Lichtorden dazu.
+            Danach geht es reihum im Uhrzeigersinn.         Jede Fraktion hat ein eigenes Tableau.
+            Ein Zug besteht aus genau zwei Aktionen.        Jedes Tableau zeigt die Sonderregel.
+            """;
+        var service = CreateService(new FakePdf(page), []);
+
+        await service.IngestAsync(id, CancellationToken.None);
+
+        var text = string.Join(' ', _vectors.Records.Select(r => r.Payload.Text));
+        Assert.Contains("Nebelkrone. Erweiterungen bringen die Salzfahrer und den Lichtorden dazu.", text.ReplaceLineEndings(" "), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task IngestAsync_ScannedPage_UsesFirstOcrEngineThatReturnsText()
     {
         var id = await AddDocumentAsync();
