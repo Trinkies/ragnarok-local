@@ -10,6 +10,10 @@
                                 about an English source, and a contents page full of keywords
 - kronenfeld-regeln.pdf         German rulebook set in two columns, like most printed rulebooks -> text of the
                                 left and right column must not be mixed line by line
+- kronenfeld-mission-sturmkueste.pdf, kronenfeld-mission-sternenturm.pdf
+                                two mission booklets of one series: the same boilerplate in both, a contents list
+                                with dot leaders, and resource symbols that came out as "Gold>" like icon fonts do
+                                -> near-duplicate hits, layout noise
 
     python samples/generate_samples.py fjordhaven-rules.pdf    # build only one file
 """
@@ -345,12 +349,61 @@ def build_kronenfeld(path: Path) -> None:
     doc.build(story)
 
 
+# The same boilerplate in every booklet of the series, as in real mission books.
+MISSION_BOILERPLATE = [
+    ("ALLIANZMODUS", "Dieser Modus erfordert mindestens eine Erweiterung und 4 Fraktionen, um jeweils eine Allianz "
+                     "von 2 Fraktionen gegen die anderen 2 Fraktionen zu bilden."),
+    ("SOLOMODUS", "Im Solomodus spielst du gegen die neutralen Burgen. Sie ziehen nie und bauen nie, verteidigen sich "
+                  "aber mit 2 Würfeln."),
+]
+
+# "Gold>" and "Holz>" stand for resource symbols: icon fonts leave such names in the text layer.
+MISSIONS = {
+    "kronenfeld-mission-sturmkueste.pdf": ("Kronenfeld – Missionsheft Sturmküste", "Salzwind", [
+        "Die Salzfahrer landen an der Küste des Tals. Wer die drei Leuchttürme hält, beherrscht den Seehandel.",
+        "STARTRESSOURCEN Jede Fraktion erhält: 10 Gold> 3 Holz> 1 Stein>",
+        "SZENARIOLÄNGE Das Szenario Salzwind dauert 9 Runden.",
+        "SIEGBEDINGUNG Es gewinnt, wer am Ende der 9. Runde die meisten Leuchttürme hält.",
+    ]),
+    "kronenfeld-mission-sternenturm.pdf": ("Kronenfeld – Missionsheft Sternenturm", "Sternenfall", [
+        "Ein Stern ist in das Tal gestürzt. Der Lichtorden will seine Splitter für die Bibliothek bergen.",
+        "STARTRESSOURCEN Jede Fraktion erhält: 6 Gold> 5 Holz> 2 Stein>",
+        "SZENARIOLÄNGE Das Szenario Sternenfall dauert 12 Runden.",
+        "SIEGBEDINGUNG Es gewinnt, wer zuerst 4 Sternensplitter in eine eigene Burg bringt.",
+    ]),
+}
+
+
+def build_mission(path: Path) -> None:
+    title, scenario, scenario_text = MISSIONS[path.name]
+    styles = getSampleStyleSheet()
+    story = [Paragraph(title, styles["Title"]),
+             Paragraph("Erfundenes Beispiel für ragnarok-local. Alle Regeln sind ausgedacht.", styles["Italic"]),
+             Spacer(1, 0.5 * cm)]
+    # Contents entries mixed with notes: not a contents page, but full of dot leaders.
+    for entry, page in [("Spielmodi", 2), ("Allianzmodus", 2), ("Solomodus", 2), (f"Szenario {scenario}", 3)]:
+        story.append(Paragraph(f"{entry} {'.' * (60 - len(entry))} {page}", styles["BodyText"]))
+    story += [Spacer(1, 0.3 * cm),
+              Paragraph("Dieses Heft ergänzt die Spielregel von Kronenfeld. Lies zuerst die Spielregel und dann das "
+                        "Szenario, das ihr spielen wollt. Die Spielmodi gelten für alle Missionshefte. Jedes Szenario nennt "
+                        "Startressourcen, Länge und Siegbedingung. Wo ein Szenario einer Regel widerspricht, gilt das "
+                        "Szenario. Fehlt eine Angabe, gilt die Spielregel.", styles["BodyText"]),
+              PageBreak(), Paragraph("SPIELMODI", styles["Heading1"])]
+    for heading, text in MISSION_BOILERPLATE:
+        story += [Paragraph(heading, styles["Heading2"]), Paragraph(text, styles["BodyText"])]
+    story += [PageBreak(), Paragraph(f"SZENARIO {scenario.upper()}", styles["Heading1"])]
+    story += [Paragraph(p, styles["BodyText"]) for p in scenario_text]
+    SimpleDocTemplate(str(path), pagesize=A4, title=title, author="ragnarok-local demo").build(story)
+
+
 BUILDERS = {
     "nordlicht-k3-handbuch.pdf": build_manual,
     "wartungsprotokoll-scan.pdf": build_scan,
     "gartenhaus-fjordblick.pdf": build_garden,
     "fjordhaven-rules.pdf": build_rules,
     "kronenfeld-regeln.pdf": build_kronenfeld,
+    "kronenfeld-mission-sturmkueste.pdf": build_mission,
+    "kronenfeld-mission-sternenturm.pdf": build_mission,
 }
 
 if __name__ == "__main__":

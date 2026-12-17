@@ -10,6 +10,8 @@ internal static partial class UiHelpers
     public const string Garden = "gartenhaus-fjordblick.pdf";
     public const string Rules = "fjordhaven-rules.pdf";
     public const string TwoColumnRules = "kronenfeld-regeln.pdf";
+    public const string MissionStormCoast = "kronenfeld-mission-sturmkueste.pdf";
+    public const string MissionStarTower = "kronenfeld-mission-sternenturm.pdf";
 
     /// <summary>OCR and embedding on CPU with real models take longer; E2E_INGEST_TIMEOUT_MINUTES raises the limit.</summary>
     private static readonly TimeSpan IngestTimeout = TimeSpan.FromMinutes(

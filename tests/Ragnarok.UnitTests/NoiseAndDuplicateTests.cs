@@ -119,3 +119,38 @@ public sealed class QueryRewriterTests
     public void ParseReply_LongReplyIsAnAnswer_FallsBack() =>
         Assert.Equal("Original?", QueryRewriter.ParseReply(new string('x', QueryRewriter.MaxQueryLength + 1), "Original?"));
 }
+
+public sealed class DiversityTests
+{
+    private static readonly Guid FanGuide = Guid.NewGuid();
+    private static readonly Guid Rulebook = Guid.NewGuid();
+
+    [Fact]
+    public void LimitPerDocument_LeavesRoomForOtherDocuments_KeepsOrder()
+    {
+        // Real case: "Wie wird das Spiel aufgebaut?" filled all six slots from the fan guide,
+        // the setup page of the official rulebook was left out.
+        var hits = Enumerable.Range(0, 6).Select(i => Hit(FanGuide, i)).Append(Hit(Rulebook, 7)).ToList();
+
+        var chosen = Diversity.LimitPerDocument(hits, maxPerDocument: 4, topK: 6);
+
+        // Four from the fan guide, then the rulebook, then the fifth fan guide chunk fills the last slot; original order.
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 7 }, chosen.Select(h => h.Payload.ChunkIndex));
+    }
+
+    [Fact]
+    public void LimitPerDocument_SingleDocument_StillFillsAllSlots()
+    {
+        var hits = Enumerable.Range(0, 8).Select(i => Hit(FanGuide, i)).ToList();
+
+        Assert.Equal(6, Diversity.LimitPerDocument(hits, maxPerDocument: 4, topK: 6).Count);
+    }
+
+    [Fact]
+    public void LimitPerDocument_ZeroIsNoLimit() =>
+        Assert.All(Diversity.LimitPerDocument(Enumerable.Range(0, 8).Select(i => Hit(FanGuide, i)).Append(Hit(Rulebook, 9)).ToList(), 0, 6),
+            h => Assert.Equal(FanGuide, h.Payload.DocumentId));
+
+    private static SearchHit Hit(Guid document, int chunk) =>
+        new(new ChunkPayload(document, "heft.pdf", 1, chunk, $"Text {chunk}", false), 0.6f);
+}

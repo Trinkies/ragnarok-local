@@ -24,7 +24,14 @@ public sealed class RagOptions
     /// <summary>A page with less embedded text than this is treated as scanned and sent to OCR.</summary>
     public int OcrMinCharsPerPage { get; set; } = 40;
 
-    public int TopK { get; set; } = 6;
+    /// <summary>How many chunks go into the prompt at most (the context budget may take fewer).</summary>
+    public int TopK { get; set; } = 8;
+
+    /// <summary>
+    /// Most chunks from one document while other documents have relevant ones (0 = no limit). Keeps one long
+    /// document from taking every slot of an overview question in a library of many booklets.
+    /// </summary>
+    public int MaxHitsPerDocument { get; set; } = 4;
 
     /// <summary>Cosine similarity below which a hit is ignored.</summary>
     public float MinScore { get; set; } = 0.35f;

@@ -178,6 +178,25 @@ public sealed class ChatServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AskAsync_OneDocumentDoesNotTakeEverySlot()
+    {
+        var guide = Guid.NewGuid();
+        var rulebook = new ChunkPayload(Guid.NewGuid(), "regelheft.pdf", 8, 0, "Spielaufbau laut Regelheft", IsOcr: false);
+        _vectors.Hits = Enumerable.Range(0, 10)
+            .Select(i => new SearchHit(new ChunkPayload(guide, "fanheft.pdf", i + 1, i, $"Aufbau Schritt {i} mit eigenem Text {i}", IsOcr: false), 0.6f - (i * 0.001f)))
+            .Append(new SearchHit(rulebook, 0.58f))
+            .ToList();
+        var sessionId = await CreateSessionAsync();
+        var service = CreateService(new FakeChatModel("ok"));
+
+        var events = await CollectAsync(service.AskAsync(sessionId, "Wie wird das Spiel aufgebaut?", CancellationToken.None));
+
+        var sources = Assert.IsType<SourcesFound>(events[0]).Sources;
+        Assert.Equal(new RagOptions().TopK, sources.Count);
+        Assert.Contains(sources, s => s.FileName == "regelheft.pdf"); // 11th of 11 by score, without the limit it would be cut
+    }
+
+    [Fact]
     public async Task AskAsync_UnknownSession_Throws()
     {
         var service = CreateService(new FakeChatModel("x"));

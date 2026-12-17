@@ -72,7 +72,7 @@ public sealed class RealModelEvaluationTests(BrowserFixture fixture, ITestOutput
         var page = await fixture.NewPageAsync(nameof(EvaluationSet_MeetsQualityThresholds));
         try
         {
-            await EnsureSamplesIngestedAsync(page, Manual, Scan, Garden, Rules, TwoColumnRules);
+            await EnsureSamplesIngestedAsync(page, Manual, Scan, Garden, Rules, TwoColumnRules, MissionStormCoast, MissionStarTower);
             foreach (var evalCase in cases)
             {
                 results.Add(await AskAndCollectAsync(page, evalCase));

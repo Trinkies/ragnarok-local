@@ -135,7 +135,7 @@ public sealed class ChatService(
         if (mode == SearchMode.Keyword)
         {
             // No topic cut-off here: keyword scores have no common scale. The user chose exact terms.
-            return NearDuplicates.Remove(await KeywordSearchAsync(question, scope, ct)).Take(_options.TopK).ToList();
+            return Diverse(NearDuplicates.Remove(await KeywordSearchAsync(question, scope, ct)));
         }
 
         IReadOnlyList<SearchHit> semantic;
@@ -143,9 +143,8 @@ public sealed class ChatService(
         {
             var vector = await embeddings.EmbedAsync(question, EmbeddingKind.Query, ct);
 
-            // More candidates than needed: the relative cut-off and the fusion pick the final ones.
             // Repeated boilerplate from a series of booklets would take several of the few slots.
-            semantic = NearDuplicates.Remove(await vectorStore.SearchAsync(vector, _options.TopK * 2, _options.MinScore, scope, ct));
+            semantic = NearDuplicates.Remove(await vectorStore.SearchAsync(vector, Candidates, _options.MinScore, scope, ct));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -157,12 +156,21 @@ public sealed class ChatService(
 
         if (mode == SearchMode.Semantic || semantic.Count == 0)
         {
-            return RelevanceFilter.Apply(semantic, _options.MaxScoreGap).Take(_options.TopK).ToList();
+            return Diverse(RelevanceFilter.Apply(semantic, _options.MaxScoreGap));
         }
 
         var keyword = await KeywordSearchAsync(question, scope, ct);
-        return HybridRanker.Fuse(semantic, keyword, _options.MaxScoreGap, _options.KeywordRescue, _options.TopK);
+        return Diverse(HybridRanker.Fuse(semantic, keyword, _options.MaxScoreGap, _options.KeywordRescue, Candidates));
     }
+
+    /// <summary>
+    /// More candidates than slots: the relative cut-off, the fusion, the duplicate filter and the
+    /// per-document limit pick the final ones, so each needs room to choose from.
+    /// </summary>
+    private int Candidates => _options.TopK * 3;
+
+    private IReadOnlyList<SearchHit> Diverse(IReadOnlyList<SearchHit> hits) =>
+        Diversity.LimitPerDocument(hits, _options.MaxHitsPerDocument, _options.TopK);
 
     /// <summary>The keyword half is optional: if it fails, the semantic hits alone are used.</summary>
     private async Task<IReadOnlyList<SearchHit>> KeywordSearchAsync(string question, IReadOnlyCollection<Guid>? scope, CancellationToken ct)
@@ -175,7 +183,7 @@ public sealed class ChatService(
 
         try
         {
-            return await vectorStore.SearchKeywordsAsync(query, _options.TopK * 2, scope, ct);
+            return await vectorStore.SearchKeywordsAsync(query, Candidates, scope, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
