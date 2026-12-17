@@ -126,6 +126,25 @@ public class QdrantVectorStoreTests
     }
 
     [Fact]
+    public async Task GetChunksAsync_ScrollsByDocumentAndChunkIndex()
+    {
+        var docId = Guid.NewGuid();
+        var json = $$$"""
+            {"result":{"points":[{"id":"1","payload":{"document_id":"{{{docId}}}","file_name":"a.pdf","page":70,"chunk_index":4,"text":"T","is_ocr":false}}],"next_page_offset":null}}
+            """;
+        var handler = new StubHttpHandler(_ => StubHttpHandler.Json(json));
+
+        var chunks = await CreateStore(handler).GetChunksAsync(docId, [4, 6], CancellationToken.None);
+
+        Assert.Equal(new ChunkPayload(docId, "a.pdf", 70, 4, "T", false), Assert.Single(chunks));
+        Assert.Equal("/collections/documents/points/scroll", handler.Requests[0].Path);
+        var body = handler.Requests[0].Body;
+        Assert.Contains($"{{\"key\":\"document_id\",\"match\":{{\"value\":\"{docId}\"}}}}", body, StringComparison.Ordinal);
+        Assert.Contains("{\"key\":\"chunk_index\",\"match\":{\"any\":[4,6]}}", body, StringComparison.Ordinal);
+        Assert.Contains("\"with_vector\":false", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task SearchKeywordsAsync_SendsNamedSparseVectorWithoutThreshold()
     {
         var handler = new StubHttpHandler(_ => StubHttpHandler.Json("""{"result":[]}"""));

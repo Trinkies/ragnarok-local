@@ -18,7 +18,7 @@ namespace Ragnarok.Application.Ingestion;
 public static class KeywordEncoder
 {
     /// <summary>Part of the index profile: bump when terms or weights change, so documents are re-indexed.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     private const int GramLength = 4;
     private const int MinWordLengthForGrams = 6;
@@ -35,14 +35,27 @@ public static class KeywordEncoder
         "mit", "von", "vom", "zu", "zum", "zur", "im", "in", "an", "am", "auf", "aus", "bei", "fur", "nach",
         "es", "er", "sie", "wir", "ich", "du", "man", "sich", "nicht", "auch", "als", "wie", "so", "noch",
         "was", "wer", "wo", "wann", "welche", "welcher", "welches", "muss", "kann", "soll", "darf",
+        // German question words that say nothing about the topic ("Wie viele … gibt es?", "Wie sieht … aus?")
+        "viele", "viel", "gibt", "geben", "sieht", "heissen", "heisst", "insgesamt", "eigentlich", "denn", "mal",
         // English
         "the", "a", "an", "and", "or", "is", "are", "was", "were", "be", "to", "of", "in", "on", "at",
         "for", "with", "by", "it", "this", "that", "what", "which", "who", "when", "how", "do", "does", "can",
     ];
 
-    /// <summary>Vector for a stored chunk: saturated term frequencies.</summary>
-    public static SparseVector EncodeDocument(string text) =>
-        Build(Terms(text), tf => tf * (K1 + 1) / (tf + K1));
+    /// <summary>
+    /// Vector for a stored chunk: saturated term frequencies. Terms of the first line, the context header
+    /// ("Rulebook › EXPANSIONS WITH NEW FACTIONS"), count <see cref="HeaderWeight"/> times: a section named
+    /// after the topic of the question is a better match than any page that mentions the word in passing.
+    /// </summary>
+    public static SparseVector EncodeDocument(string text)
+    {
+        var header = text.Split('\n', 2)[0];
+        var headerTerms = Terms(header).ToList();
+        return Build(Terms(text).Concat(Enumerable.Repeat(headerTerms, HeaderWeight - 1).SelectMany(t => t)), tf => tf * (K1 + 1) / (tf + K1));
+    }
+
+    /// <summary>How often the terms of a chunk's context header count.</summary>
+    private const int HeaderWeight = 2;
 
     /// <summary>Vector for a question: every term counts once.</summary>
     public static SparseVector EncodeQuery(string text) =>

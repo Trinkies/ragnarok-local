@@ -101,6 +101,22 @@ internal sealed class FakeVectorStore : IVectorStore
         return Task.FromResult(hits);
     }
 
+    /// <summary>Chunks returned by <see cref="GetChunksAsync"/> (filtered by document and index).</summary>
+    public List<ChunkPayload> StoredChunks { get; } = [];
+
+    public bool FailGetChunks { get; set; }
+
+    public Task<IReadOnlyList<ChunkPayload>> GetChunksAsync(Guid documentId, IReadOnlyCollection<int> chunkIndices, CancellationToken ct)
+    {
+        if (FailGetChunks)
+        {
+            throw new HttpRequestException("qdrant down");
+        }
+
+        IReadOnlyList<ChunkPayload> chunks = StoredChunks.Where(c => c.DocumentId == documentId && chunkIndices.Contains(c.ChunkIndex)).ToList();
+        return Task.FromResult(chunks);
+    }
+
     public IReadOnlyList<SearchHit> KeywordHits { get; set; } = [];
 
     public SparseVector? LastKeywordQuery { get; private set; }

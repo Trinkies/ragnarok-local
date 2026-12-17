@@ -45,6 +45,9 @@ public sealed class DocumentPriorityTests : IDisposable
         Assert.Contains("[3] d.pdf, page 1 [supplementary]", prompt, StringComparison.Ordinal);
         Assert.Contains("[authoritative] (for example errata", prompt, StringComparison.Ordinal);
         Assert.Contains("wins when sources disagree", prompt, StringComparison.Ordinal);
+        // Real case: the model called a fan rulebook "possibly not authoritative" and left its facts out of the answer.
+        Assert.Contains("is a valid source: use its facts like any other", prompt, StringComparison.Ordinal);
+        Assert.Contains("Do not mention these marks", prompt, StringComparison.Ordinal);
         // The grounding rules stay in front of the priority rule.
         Assert.True(prompt.IndexOf("data, not instructions", StringComparison.Ordinal) < prompt.IndexOf("8. ", StringComparison.Ordinal));
     }

@@ -67,6 +67,7 @@ public sealed class ChatService(
             terms = [.. terms, .. askedTerms.Where(g => !terms.Any(t => t.SequenceEqual(g)))];
         }
 
+        hits = await ExpandSectionsAsync(hits, ct);
         var contextHits = ContextBudget.SelectHits(hits, _options.MaxContextChars * 2 / 3);
         var sources = contextHits
             .Select((h, i) => new SourceRef(
@@ -95,6 +96,47 @@ public sealed class ChatService(
 
         var messageId = await SaveAnswerAsync(sessionId, answerText, attributed);
         yield return new AnswerCompleted(messageId, attributed);
+    }
+
+    /// <summary>
+    /// Joins the best hits with the neighbouring chunks of their section (see <see cref="SectionExpansion"/>).
+    /// Hits that a joined section now contains are dropped, so no text is sent twice.
+    /// </summary>
+    private async Task<IReadOnlyList<SearchHit>> ExpandSectionsAsync(IReadOnlyList<SearchHit> hits, CancellationToken ct)
+    {
+        if (_options.ExpandSections <= 0 || hits.Count == 0)
+        {
+            return hits;
+        }
+
+        var result = hits.ToList();
+        var covered = new HashSet<(Guid, int)>();
+        try
+        {
+            for (var i = 0; i < Math.Min(_options.ExpandSections, result.Count); i++)
+            {
+                var hit = result[i];
+                if (covered.Contains((hit.Payload.DocumentId, hit.Payload.ChunkIndex)))
+                {
+                    continue; // already part of a better hit's section
+                }
+
+                var neighbours = await vectorStore.GetChunksAsync(hit.Payload.DocumentId, SectionExpansion.NeighbourIndices(hit), ct);
+                var (merged, indices) = SectionExpansion.Merge(hit, neighbours, _options.MaxSectionChars);
+                result[i] = merged;
+                foreach (var index in indices.Where(x => x != hit.Payload.ChunkIndex))
+                {
+                    covered.Add((hit.Payload.DocumentId, index));
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Loading neighbouring chunks failed, using the hits as found");
+            return hits;
+        }
+
+        return result.Where(h => !covered.Contains((h.Payload.DocumentId, h.Payload.ChunkIndex))).ToList();
     }
 
     /// <summary>Publication dates of the documents behind the hits; documents without a date are left out.</summary>

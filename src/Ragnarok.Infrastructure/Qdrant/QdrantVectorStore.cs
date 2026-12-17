@@ -146,6 +146,38 @@ public sealed class QdrantVectorStore(
             .ToList();
     }
 
+    public async Task<IReadOnlyList<ChunkPayload>> GetChunksAsync(Guid documentId, IReadOnlyCollection<int> chunkIndices, CancellationToken ct)
+    {
+        if (chunkIndices.Count == 0)
+        {
+            return [];
+        }
+
+        var body = new
+        {
+            filter = new
+            {
+                must = new object[]
+                {
+                    new { key = "document_id", match = new { value = documentId.ToString() } },
+                    new { key = "chunk_index", match = new { any = chunkIndices } },
+                },
+            },
+            limit = chunkIndices.Count,
+            with_payload = true,
+            with_vector = false,
+        };
+        using var response = await http.PostAsJsonAsync($"collections/{_collection}/points/scroll", body, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return [];
+        }
+
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<ScrollResponse>(QdrantJson.Options, ct);
+        return (result?.Result?.Points ?? []).Where(p => p.Payload is not null).Select(p => p.Payload!.ToChunk()).ToList();
+    }
+
     public async Task DeleteByDocumentAsync(Guid documentId, CancellationToken ct)
     {
         var body = new
@@ -259,6 +291,10 @@ public sealed class QdrantVectorStore(
     internal sealed record SearchResponse(IReadOnlyList<ScoredPointDto>? Result);
 
     internal sealed record ScoredPointDto(float Score, PayloadDto? Payload);
+
+    internal sealed record ScrollResponse(ScrollResult? Result);
+
+    internal sealed record ScrollResult(IReadOnlyList<ScoredPointDto>? Points);
 
     internal sealed record PayloadDto(
         [property: JsonPropertyName("document_id")] string DocumentId,
