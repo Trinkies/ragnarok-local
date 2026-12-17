@@ -5,6 +5,7 @@ Implements the three endpoints ragnarok-local calls, with the Python standard li
     GET  /api/tags   -> health check
     POST /api/embed  -> hashed bag-of-words vector (similar words -> similar vectors)
     POST /api/chat   -> streams an answer that quotes source [1] from the system prompt
+                        (a follow-up rewrite request gets the follow-up question back)
 
 No model, no GPU, starts in a second, and always gives the same answer, so UI tests can
 assert on it. A question containing "#langsam" streams slowly so the stop button can be tested.
@@ -20,6 +21,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DIMENSIONS = 256
+REWRITE = "You rewrite a follow-up question"
 NO_CONTEXT = "Dazu finde ich in den hochgeladenen Dokumenten keine Information."
 WORD = re.compile(r"\w+", re.UNICODE)
 SOURCE = re.compile(r"\[1\] (?P<file>[^\n]+?), page (?P<page>\d+).*?<source>\n(?P<text>.*?)\n</source>", re.S)
@@ -40,6 +42,11 @@ def embed(text: str) -> list[float]:
 def answer_for(messages: list[dict]) -> tuple[list[str], float]:
     system = next((m["content"] for m in messages if m.get("role") == "system"), "")
     question = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
+
+    if system.startswith(REWRITE):
+        # Follow-up rewriting: search with the follow-up question itself, so tests stay predictable.
+        follow_up = question.rsplit("Follow-up question:", 1)[-1].strip()
+        return follow_up.split(" "), 0.0
     slow = "#langsam" in question
 
     match = SOURCE.search(system)

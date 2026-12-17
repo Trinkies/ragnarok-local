@@ -53,7 +53,8 @@ public sealed class ChatService(
 
         var (history, scope, mode, priorities) = await SaveQuestionAndLoadHistoryAsync(sessionId, question, ct);
 
-        var hits = await RetrieveAsync(question, scope, mode, ct);
+        var searchQuery = await SearchQueryAsync(history, question, ct);
+        var hits = await RetrieveAsync(searchQuery, scope, mode, ct);
         var contextHits = ContextBudget.SelectHits(hits, _options.MaxContextChars * 2 / 3);
         var sources = contextHits
             .Select((h, i) => new SourceRef(
@@ -63,7 +64,7 @@ public sealed class ChatService(
 
         var usedChars = contextHits.Sum(h => h.Payload.Text.Length);
         var trimmedHistory = ContextBudget.SelectHistory(
-            history, _options.HistoryMessages, Math.Max(0, _options.MaxContextChars - usedChars));
+            ContextBudget.WithoutOldAnswers(history, _options.HistoryAnswers), _options.HistoryMessages, Math.Max(0, _options.MaxContextChars - usedChars));
 
         var messages = new List<PromptMessage> { PromptMessage.System(PromptBuilder.BuildSystemPrompt(contextHits, priorities)) };
         messages.AddRange(trimmedHistory);
@@ -82,6 +83,43 @@ public sealed class ChatService(
 
         var messageId = await SaveAnswerAsync(sessionId, answerText, attributed);
         yield return new AnswerCompleted(messageId, attributed);
+    }
+
+    /// <summary>
+    /// The text the search runs with: a follow-up question rewritten into a standalone query, see
+    /// <see cref="QueryRewriter"/>. Falls back to the question itself when rewriting is off or fails.
+    /// </summary>
+    private async Task<string> SearchQueryAsync(IReadOnlyList<PromptMessage> history, string question, CancellationToken ct)
+    {
+        if (!_options.RewriteFollowUps)
+        {
+            return question;
+        }
+
+        var previous = history.Where(m => m.Role == "user").Select(m => m.Content).ToList();
+        var prompt = QueryRewriter.BuildPrompt(previous, question);
+        if (prompt is null)
+        {
+            return question;
+        }
+
+        try
+        {
+            var reply = new StringBuilder();
+            await foreach (var token in chatModel.StreamAsync(prompt, ct))
+            {
+                reply.Append(token);
+            }
+
+            var query = QueryRewriter.ParseReply(reply.ToString(), question);
+            logger.LogInformation("Follow-up question {Question} searched as {Query}", question, query);
+            return query;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Rewriting the follow-up question failed, searching with the question itself");
+            return question;
+        }
     }
 
     /// <param name="scope">Documents of the conversation's library; null searches all documents.</param>

@@ -43,4 +43,13 @@ public sealed class RagOptions
 
     /// <summary>How many previous messages of the conversation are sent to the model.</summary>
     public int HistoryMessages { get; set; } = 10;
+
+    /// <summary>
+    /// How many of the newest answers stay in the history sent to the model (all questions stay; -1 = all answers).
+    /// Older answers are left out so a wrong answer is not repeated.
+    /// </summary>
+    public int HistoryAnswers { get; set; } = 1;
+
+    /// <summary>Rewrite follow-up questions into standalone search queries with the chat model (one extra, short call).</summary>
+    public bool RewriteFollowUps { get; set; } = true;
 }

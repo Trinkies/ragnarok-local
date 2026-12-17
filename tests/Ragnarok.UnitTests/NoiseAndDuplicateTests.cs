@@ -91,3 +91,31 @@ public sealed class NearDuplicatesTests
     private static SearchHit Hit(string text, float score) =>
         new(new ChunkPayload(Guid.NewGuid(), "heft.pdf", 1, 0, text, false), score);
 }
+
+public sealed class QueryRewriterTests
+{
+    [Fact]
+    public void BuildPrompt_FirstQuestion_IsNull() => Assert.Null(QueryRewriter.BuildPrompt([], "Welche Fraktionen gibt es?"));
+
+    [Fact]
+    public void BuildPrompt_ListsOnlyTheLastPreviousQuestions()
+    {
+        var prompt = QueryRewriter.BuildPrompt(["F1", "F2", "F3", "F4\nmit Umbruch"], "Und das?")!;
+
+        Assert.Equal("system", prompt[0].Role);
+        Assert.Equal("Previous questions:\n- F2\n- F3\n- F4 mit Umbruch\n\nFollow-up question: Und das?", prompt[1].Content.Replace("\r\n", "\n", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Welche Fraktionen gibt es in Cove?", "Welche Fraktionen gibt es in Cove?")]
+    [InlineData("  \"Fraktionen in Conflux\"  ", "Fraktionen in Conflux")]
+    [InlineData("Query: Fraktionen in Conflux\nThis resolves 'it'.", "Fraktionen in Conflux")]
+    [InlineData("", "Original?")]
+    [InlineData("Dazu finde ich in den hochgeladenen Dokumenten keine Information.", "Original?")]
+    public void ParseReply_ExtractsTheQueryOrFallsBack(string reply, string expected) =>
+        Assert.Equal(expected, QueryRewriter.ParseReply(reply, "Original?"));
+
+    [Fact]
+    public void ParseReply_LongReplyIsAnAnswer_FallsBack() =>
+        Assert.Equal("Original?", QueryRewriter.ParseReply(new string('x', QueryRewriter.MaxQueryLength + 1), "Original?"));
+}
