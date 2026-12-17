@@ -102,6 +102,24 @@ public sealed class ApiTests : IClassFixture<WebAppFactory>, IDisposable
     }
 
     [Fact]
+    public async Task DeleteConversation_RemovesItWithItsMessages()
+    {
+        using var client = _factory.CreateClient();
+        _fakes.Vectors.Hits = [Hit(Guid.NewGuid(), "Der Tank fasst 1,8 Liter.", 0.9f)];
+        var conversation = await client.PostAsJsonAsync(U("/api/conversations"), new { libraryId = (Guid?)null });
+        var id = (await conversation.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await client.PostAsJsonAsync(U($"/api/conversations/{id}/messages"), new { question = "Tank?" });
+
+        var deleted = await client.DeleteAsync(U($"/api/conversations/{id}"));
+        var messages = await client.GetAsync(U($"/api/conversations/{id}/messages"));
+        var again = await client.DeleteAsync(U($"/api/conversations/{id}"));
+
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, messages.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+    }
+
+    [Fact]
     public async Task Stream_SendsSourcesTokensAndDoneAsServerSentEvents()
     {
         using var client = _factory.CreateClient();
