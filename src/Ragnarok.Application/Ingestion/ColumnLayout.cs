@@ -10,10 +10,21 @@ namespace Ragnarok.Application.Ingestion;
 public static class ColumnLayout
 {
     /// <summary>Part of the index profile: bump when the reordering changes, so documents are re-indexed.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     private const int MinGutterWidth = 2;
-    private const int MinColumnWidth = 20;
+
+    /// <summary>
+    /// Narrowest column. Boxes in rulebooks (four expansions side by side, a material list next to the setup steps)
+    /// have columns of 15–25 characters, so this is well below a usual text column.
+    /// </summary>
+    private const int MinColumnWidth = 12;
+
+    /// <summary>Average length of a column's line parts, so that table cells ("3", "Gold", "12 €") do not count as columns.</summary>
+    private const int MinProseLength = 12;
+
+    /// <summary>Share of letters in a column; number tables ("1,8 l", "1450 W") stay together.</summary>
+    private const double MinLetterShare = 0.6;
     private const int MinLines = 6;
     private const int MinTwoSidedLines = 3;
     private const double MinTwoSidedShare = 0.25;
@@ -173,9 +184,15 @@ public static class ColumnLayout
                          && !string.IsNullOrWhiteSpace(l[..start]) && !string.IsNullOrWhiteSpace(l[end..]))
             .ToList();
 
-    /// <summary>Text columns are filled; table cells ("3", "Gold", "12 €") are short.</summary>
-    private static bool IsProse(IEnumerable<string> parts) =>
-        parts.Average(p => p.Trim().Length) >= MinColumnWidth;
+    /// <summary>Text columns are filled and mostly letters; table cells ("3", "Gold", "12 €") are short or numeric.</summary>
+    private static bool IsProse(IEnumerable<string> parts)
+    {
+        var trimmed = parts.Select(p => p.Trim()).ToList();
+        var characters = trimmed.Sum(p => p.Count(c => !char.IsWhiteSpace(c)));
+        return trimmed.Average(p => p.Length) >= MinProseLength
+            && characters > 0
+            && trimmed.Sum(p => p.Count(char.IsLetter)) >= characters * MinLetterShare;
+    }
 
     private static bool Crosses(string line, int start, int end)
     {

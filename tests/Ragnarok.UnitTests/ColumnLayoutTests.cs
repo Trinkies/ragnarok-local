@@ -84,6 +84,64 @@ public class ColumnLayoutTests
     }
 
     [Fact]
+    public void Reorder_SplitsNarrowBoxesSideBySide()
+    {
+        // Real case (shape only, text made up): an overview page with one narrow box per expansion, four in a row.
+        // With a minimum column width of 20 the boxes were read across, mixing two factions on every line.
+        const string page = """
+            ERWEITERUNGEN MIT NEUEN FRAKTIONEN
+
+            Sturmküste             Sternenturm            Glutberg               Nebeltal
+            Enthält die Fraktion   Enthält die Fraktion   Enthält die Fraktion   Enthält die Fraktion
+            Salzfahrer: Seeleute,  Lichtorden: Gelehrte   Aschenwacht: Schmiede  Moorgeister: Seher
+            die über Wasser        mit Bibliotheken und   aus dem Vulkan, die    aus dem Nebel, die
+            ziehen. Neu: Schiffe   Sternkarten. Neu:      Burgen härten. Neu:    verdeckt ziehen. Neu:
+            und Häfen.             Türme und Zauber.      Lavafelder.            Nebelmarker.
+            """;
+
+        var text = ColumnLayout.Reorder(page);
+
+        Assert.Contains("Sturmküste\nEnthält die Fraktion\nSalzfahrer: Seeleute,\ndie über Wasser\nziehen. Neu: Schiffe\nund Häfen.", text, StringComparison.Ordinal);
+        Assert.Contains("Nebeltal\nEnthält die Fraktion\nMoorgeister: Seher\naus dem Nebel, die", text, StringComparison.Ordinal);
+        var order = new[] { "Salzfahrer", "Lichtorden", "Aschenwacht", "Moorgeister" }.Select(f => text.IndexOf(f, StringComparison.Ordinal)).ToList();
+        Assert.Equal(order.Order(), order);
+    }
+
+    [Fact]
+    public void Reorder_SplitsSetupStepsFromTheMaterialListBesideThem()
+    {
+        const string page = """
+            2. Wählt eure Fraktionen aus den verfügbaren          c) 7 Gebäudeplättchen
+            aus. Könnt ihr euch nicht einigen, werft jeweils      d) 1 Stadttableau
+            einen Würfel. Wer die höchste Zahl wirft, darf        e) 1 Heldentableau
+            zuerst wählen. Im Grundspiel stehen drei              f) 2 Startheldenkarten
+            Fraktionen zur Verfügung.                             g) 1 Fraktionswürfel
+            3. Jede Fraktion nimmt sich ihr Material.             h) 3 Einheitenkarten
+            """;
+
+        var lines = ColumnLayout.Reorder(page).Split('\n').Where(l => l.Length > 0).ToList();
+
+        Assert.Equal("2. Wählt eure Fraktionen aus den verfügbaren", lines[0]);
+        Assert.Equal("aus. Könnt ihr euch nicht einigen, werft jeweils", lines[1]);
+        Assert.Equal("c) 7 Gebäudeplättchen", lines[6]);
+    }
+
+    [Fact]
+    public void Reorder_LeavesNumberTablesAlone()
+    {
+        const string table = """
+            Nennleistung             1450 W        230 V
+            Pumpendruck              15 bar        1,5 MPa
+            Wassertank               1,8 l         60 oz
+            Bohnenbehälter           250 g         8,8 oz
+            Gewicht                  8,2 kg        18 lb
+            Maße                     24 × 36 cm    9 × 14 in
+            """;
+
+        Assert.Equal(table, ColumnLayout.Reorder(table));
+    }
+
+    [Fact]
     public void Reorder_KeepsSingleColumnTextUnchanged()
     {
         const string page = """
