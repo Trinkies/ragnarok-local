@@ -25,6 +25,9 @@ public static class SchemaUpgrader
                 db,
                 """ALTER TABLE "Libraries" ADD COLUMN IF NOT EXISTS "Glossary" character varying(4000) NULL;""",
                 ct);
+
+            // Version 7: publication date per document.
+            await ExecuteAsync(db, """ALTER TABLE "Documents" ADD COLUMN IF NOT EXISTS "PublishedOn" date NULL;""", ct);
             return;
         }
 
@@ -60,6 +63,9 @@ public static class SchemaUpgrader
 
         // Version 6: glossary per library.
         await AddColumnAsync(db, "Libraries", "Glossary", "TEXT NULL", ct);
+
+        // Version 7: publication date per document.
+        await AddColumnAsync(db, "Documents", "PublishedOn", "TEXT NULL", ct);
     }
 
     private static async Task AddLibraryColumnAsync(AppDbContext db, string table, CancellationToken ct)

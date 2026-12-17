@@ -292,6 +292,30 @@ public class PopplerAndTesseractTests
         Assert.Contains("/data/x y;rm -rf.pdf", runner.Arguments!);
     }
 
+    [Theory]
+    [InlineData("Title:          Regeln\nCreationDate:   2023-05-04T10:11:12+02\nPages: 4", "2023-05-04")]
+    [InlineData("CreationDate:   2019-11-30T00:00:00Z", "2019-11-30")]
+    [InlineData("Title:          Regeln\nPages: 4", null)]
+    [InlineData("CreationDate:   1970-01-01T00:00:00Z", null)]
+    [InlineData("CreationDate:   kaputt", null)]
+    public void ParseCreationDate_ReadsTheIsoDateOrNothing(string output, string? expected) =>
+        Assert.Equal(expected is null ? null : DateOnly.Parse(expected, System.Globalization.CultureInfo.InvariantCulture), PopplerPdfTextExtractor.ParseCreationDate(output));
+
+    [Fact]
+    public async Task ReadCreationDateAsync_CallsPdfInfo_AndIgnoresFailures()
+    {
+        var ok = new RecordingRunner(new ProcessResult(0, "CreationDate:   2021-03-01T08:00:00+01", ""));
+        var broken = new RecordingRunner(new ProcessResult(1, "", "Syntax Error"));
+
+        var date = await new PopplerPdfTextExtractor(ok, MsOptions.Create(new PopplerOptions())).ReadCreationDateAsync("/d/a b.pdf", CancellationToken.None);
+        var none = await new PopplerPdfTextExtractor(broken, MsOptions.Create(new PopplerOptions())).ReadCreationDateAsync("/d/a.pdf", CancellationToken.None);
+
+        Assert.Equal(new DateOnly(2021, 3, 1), date);
+        Assert.Null(none);
+        Assert.EndsWith("pdfinfo" + (OperatingSystem.IsWindows() ? ".exe" : ""), ok.FileName, StringComparison.Ordinal);
+        Assert.Equal(new[] { "-isodates", "/d/a b.pdf" }, ok.Arguments);
+    }
+
     [Fact]
     public async Task ExtractPagesAsync_NonZeroExit_ThrowsWithStderr()
     {

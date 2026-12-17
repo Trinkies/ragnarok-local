@@ -35,6 +35,21 @@ public sealed class IngestionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task IngestAsync_TakesThePublicationDateFromThePdf_UnlessOneWasSetByHand()
+    {
+        var fromPdf = await AddDocumentAsync();
+        var byHand = await AddDocumentAsync(new DateOnly(2015, 6, 1));
+        var pdf = new FakePdf(LongText) { CreationDate = new DateOnly(2023, 5, 4) };
+        var service = CreateService(pdf, []);
+
+        await service.IngestAsync(fromPdf, CancellationToken.None);
+        await service.IngestAsync(byHand, CancellationToken.None);
+
+        Assert.Equal(new DateOnly(2023, 5, 4), (await LoadAsync(fromPdf)).PublishedOn);
+        Assert.Equal(new DateOnly(2015, 6, 1), (await LoadAsync(byHand)).PublishedOn);
+    }
+
+    [Fact]
     public async Task IngestAsync_Headings_SplitTopicsAndPrefixChunksWithTitleAndHeading()
     {
         var id = await AddDocumentAsync();
@@ -185,10 +200,10 @@ public sealed class IngestionServiceTests : IDisposable
             TimeProvider.System,
             NullLogger<IngestionService>.Instance);
 
-    private async Task<Guid> AddDocumentAsync()
+    private async Task<Guid> AddDocumentAsync(DateOnly? publishedOn = null)
     {
         await using var db = _db.Create();
-        var doc = new Document { FileName = "handbuch.pdf", StoragePath = "x.pdf", Sha256 = Guid.NewGuid().ToString("N") };
+        var doc = new Document { FileName = "handbuch.pdf", StoragePath = "x.pdf", Sha256 = Guid.NewGuid().ToString("N"), PublishedOn = publishedOn };
         db.Documents.Add(doc);
         await db.SaveChangesAsync();
         return doc.Id;

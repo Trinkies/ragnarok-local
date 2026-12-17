@@ -247,6 +247,7 @@ public sealed class LibraryTests : IDisposable
         Assert.Null(message.Rating); // version 4: feedback columns, existing answers unrated
         Assert.Equal(DocumentPriority.Normal, (await db.Documents.AsNoTracking().SingleAsync()).Priority); // version 5
         Assert.Null((await db.Libraries.AsNoTracking().SingleAsync()).Glossary); // version 6
+        Assert.Null((await db.Documents.AsNoTracking().SingleAsync()).PublishedOn); // version 7
     }
 
     private LibraryService Libraries() => new(_db, TimeProvider.System);

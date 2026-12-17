@@ -47,6 +47,33 @@ public sealed class PopplerPdfTextExtractor(IProcessRunner runner, IOptions<Popp
         return prefix + ".png";
     }
 
+    public async Task<DateOnly?> ReadCreationDateAsync(string pdfPath, CancellationToken ct)
+    {
+        var result = await runner.RunAsync(Tool("pdfinfo"), ["-isodates", pdfPath], _options.Timeout, ct);
+        return result.ExitCode == 0 ? ParseCreationDate(result.StandardOutput) : null;
+    }
+
+    /// <summary>"CreationDate:   2023-05-04T10:11:12+02" (pdfinfo -isodates) → 2023-05-04. Implausible years count as missing.</summary>
+    internal static DateOnly? ParseCreationDate(string pdfinfoOutput)
+    {
+        foreach (var line in pdfinfoOutput.Split('\n'))
+        {
+            if (!line.StartsWith("CreationDate:", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var value = line["CreationDate:".Length..].Trim();
+            return value.Length >= 10
+                && DateOnly.TryParseExact(value[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+                && date.Year >= 1990
+                ? date
+                : null;
+        }
+
+        return null;
+    }
+
     /// <summary>pdftotext ends every page with a form feed, so the last element is empty and dropped.</summary>
     internal static IReadOnlyList<string> SplitPages(string output)
     {

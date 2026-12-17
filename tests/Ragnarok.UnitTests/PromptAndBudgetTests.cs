@@ -43,6 +43,34 @@ public class PromptAndBudgetTests
     }
 
     [Fact]
+    public void BuildSystemPrompt_ShowsPublicationDates_AndTheRecencyRuleOnlyForDifferentDates()
+    {
+        var old = Hit("Grundregel", 0.9f);
+        var newer = Hit("Erratum", 0.8f);
+        var undated = Hit("Ohne Datum", 0.7f);
+        var dates = new Dictionary<Guid, DateOnly>
+        {
+            [old.Payload.DocumentId] = new(2015, 3, 1),
+            [newer.Payload.DocumentId] = new(2022, 11, 15),
+        };
+
+        var mixed = PromptBuilder.BuildSystemPrompt([old, newer, undated], published: dates);
+        var single = PromptBuilder.BuildSystemPrompt([old, undated], published: dates);
+        var withPriority = PromptBuilder.BuildSystemPrompt(
+            [old, newer], new Dictionary<Guid, DocumentPriority> { [old.Payload.DocumentId] = DocumentPriority.Authoritative }, published: dates);
+
+        Assert.Contains("[1] doc.pdf, page 1 (published 2015-03)", mixed, StringComparison.Ordinal);
+        Assert.Contains("[2] doc.pdf, page 1 (published 2022-11)", mixed, StringComparison.Ordinal);
+        Assert.Contains("[3] doc.pdf, page 1\n", mixed.Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.Contains("8. Some sources show when they were published", mixed, StringComparison.Ordinal);
+        Assert.Contains("follow the newer one", mixed, StringComparison.Ordinal);
+        Assert.DoesNotContain("Some sources show when they were published", single, StringComparison.Ordinal); // one date: nothing to compare
+        Assert.Contains("[1] doc.pdf, page 1 [authoritative] (published 2015-03)", withPriority, StringComparison.Ordinal);
+        Assert.Contains("9. Some sources show when they were published", withPriority, StringComparison.Ordinal);
+        Assert.Contains("Do not use general knowledge", mixed, StringComparison.Ordinal); // grounding rules stay
+    }
+
+    [Fact]
     public void SelectHits_KeepsRetrievalOrderWithinBudget()
     {
         // The hybrid search may rank a keyword match above a hit with a higher cosine score.

@@ -117,6 +117,25 @@ public sealed class ApiTests : IClassFixture<WebAppFactory>, IDisposable
     }
 
     [Fact]
+    public async Task SetPublishedOn_IsListed_FutureDateAndUnknownDocumentAreRejected()
+    {
+        using var client = _factory.CreateClient();
+        var libraryId = await CreateLibraryAsync(client);
+        var uploaded = await client.PostAsync(U("/api/documents"), Upload(UniquePdf(), "errata.pdf", libraryId));
+        var id = (await uploaded.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("documentId").GetGuid();
+
+        var set = await client.PutAsJsonAsync(U($"/api/documents/{id}/published"), new { publishedOn = "2022-11-01" });
+        var future = await client.PutAsJsonAsync(U($"/api/documents/{id}/published"), new { publishedOn = DateTime.UtcNow.AddYears(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) });
+        var unknown = await client.PutAsJsonAsync(U($"/api/documents/{Guid.NewGuid()}/published"), new { publishedOn = "2022-11-01" });
+        var listed = await client.GetStringAsync(U($"/api/documents?libraryId={libraryId}"));
+
+        Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, future.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Contains("\"publishedOn\":\"2022-11-01\"", listed, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task SetPriority_IsListed_UnknownDocumentAndValueAreRejected()
     {
         using var client = _factory.CreateClient();

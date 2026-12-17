@@ -66,6 +66,9 @@ public interface IPdfTextExtractor
 
     /// <summary>Renders one page (1-based) to a PNG file and returns its path. The caller deletes it.</summary>
     Task<string> RenderPageAsync(string pdfPath, int pageNumber, CancellationToken ct);
+
+    /// <summary>Creation date from the PDF metadata, or null if it has none or it cannot be read. Never throws for a bad date.</summary>
+    Task<DateOnly?> ReadCreationDateAsync(string pdfPath, CancellationToken ct);
 }
 
 /// <summary>Recognises text in a rendered page image.</summary>

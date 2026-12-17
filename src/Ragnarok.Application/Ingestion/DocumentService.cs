@@ -17,7 +17,8 @@ public sealed record DocumentDto(
     DateTime UploadedAtUtc,
     DateTime? ProcessedAtUtc,
     Guid? LibraryId = null,
-    DocumentPriority Priority = DocumentPriority.Normal);
+    DocumentPriority Priority = DocumentPriority.Normal,
+    DateOnly? PublishedOn = null);
 
 public enum UploadOutcome
 {
@@ -51,7 +52,7 @@ public sealed class DocumentService(
             .OrderByDescending(d => d.UploadedAtUtc)
             .Select(d => new DocumentDto(
                 d.Id, d.FileName, d.SizeBytes, d.Status, d.PageCount, d.OcrPageCount,
-                d.ChunkCount, d.Error, d.UploadedAtUtc, d.ProcessedAtUtc, d.LibraryId, d.Priority))
+                d.ChunkCount, d.Error, d.UploadedAtUtc, d.ProcessedAtUtc, d.LibraryId, d.Priority, d.PublishedOn))
             .ToListAsync(ct);
     }
 
@@ -149,6 +150,29 @@ public sealed class DocumentService(
         }
 
         document.Priority = priority;
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>
+    /// Sets when the document was published (null: unknown; the next ingestion reads the PDF metadata again).
+    /// Only the database changes: no re-embedding. False if the document does not exist or the date lies in the future.
+    /// </summary>
+    public async Task<bool> SetPublishedOnAsync(Guid documentId, DateOnly? publishedOn, DateOnly today, CancellationToken ct)
+    {
+        if (publishedOn > today)
+        {
+            return false;
+        }
+
+        await using var db = await dbFactory.CreateAsync(ct);
+        var document = await db.Documents.SingleOrDefaultAsync(d => d.Id == documentId, ct);
+        if (document is null)
+        {
+            return false;
+        }
+
+        document.PublishedOn = publishedOn;
         await db.SaveChangesAsync(ct);
         return true;
     }

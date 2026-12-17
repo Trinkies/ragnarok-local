@@ -168,6 +168,10 @@ internal sealed class FakePdf(params string[] pages) : IPdfTextExtractor
 {
     public List<int> RenderedPages { get; } = [];
 
+    public DateOnly? CreationDate { get; set; }
+
+    public Task<DateOnly?> ReadCreationDateAsync(string pdfPath, CancellationToken ct) => Task.FromResult(CreationDate);
+
     public Task<IReadOnlyList<string>> ExtractPagesAsync(string pdfPath, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<string>>(pages);
 

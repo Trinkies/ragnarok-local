@@ -33,22 +33,43 @@ public static class PromptBuilder
            unofficial explanation) may help to explain, but when it disagrees with another source, follow the other one.
         """;
 
+    /// <summary>
+    /// Added only when the sources carry at least two different publication dates. {0} is the rule number.
+    /// Games with many expansions change rules over the years; the newest wording is usually the valid one.
+    /// </summary>
+    internal const string RecencyRule = """
+        {0}. Some sources show when they were published. When sources disagree and neither is marked as more
+           important than the other, follow the newer one: later rulebooks, errata and expansions replace older rules.
+        """;
+
     /// <param name="priorities">Documents whose priority is not Normal; missing documents count as Normal.</param>
     /// <param name="terms">Glossary groups the question named; the model learns that the sources may use another name.</param>
+    /// <param name="published">Publication dates of documents; documents without one show none.</param>
     public static string BuildSystemPrompt(
         IReadOnlyList<SearchHit> hits,
         IReadOnlyDictionary<Guid, DocumentPriority>? priorities = null,
-        IReadOnlyList<IReadOnlyList<string>>? terms = null)
+        IReadOnlyList<IReadOnlyList<string>>? terms = null,
+        IReadOnlyDictionary<Guid, DateOnly>? published = null)
     {
+        published ??= new Dictionary<Guid, DateOnly>();
         priorities ??= new Dictionary<Guid, DocumentPriority>();
         var marks = hits.Select(h => Mark(priorities.GetValueOrDefault(h.Payload.DocumentId, DocumentPriority.Normal))).ToList();
 
         var sb = new StringBuilder();
         sb.AppendFormat(CultureInfo.InvariantCulture, Instructions, NoContextAnswer);
+        var nextRule = 8;
         if (marks.Any(m => m.Length > 0))
         {
             sb.AppendLine();
             sb.Append(PriorityRule);
+            nextRule++;
+        }
+
+        var dates = hits.Select(h => published.TryGetValue(h.Payload.DocumentId, out var d) ? d : (DateOnly?)null).ToList();
+        if (dates.Where(d => d is not null).Select(d => Month(d!.Value)).Distinct().Count() >= 2)
+        {
+            sb.AppendLine();
+            sb.AppendFormat(CultureInfo.InvariantCulture, RecencyRule, nextRule);
         }
 
         if (terms is { Count: > 0 })
@@ -80,7 +101,8 @@ public static class PromptBuilder
             sb.AppendLine();
             sb.Append(CultureInfo.InvariantCulture, $"[{i + 1}] {p.FileName}, page {p.PageNumber}");
             sb.Append(p.IsOcr ? " (OCR)" : string.Empty);
-            sb.AppendLine(marks[i]);
+            sb.Append(marks[i]);
+            sb.AppendLine(dates[i] is { } date ? $" (published {Month(date)})" : string.Empty);
             sb.AppendLine("<source>");
             sb.AppendLine(p.Text);
             sb.AppendLine("</source>");
@@ -88,6 +110,8 @@ public static class PromptBuilder
 
         return sb.ToString();
     }
+
+    private static string Month(DateOnly date) => date.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
     private static string Mark(DocumentPriority priority) => priority switch
     {

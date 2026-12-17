@@ -66,6 +66,9 @@ public sealed class IngestionService(
         var path = fileStore.GetAbsolutePath(document.StoragePath);
         var pages = await pdf.ExtractPagesAsync(path, ct);
 
+        // A date set by hand wins; otherwise the PDF metadata is the best guess for the edition.
+        document.PublishedOn ??= await pdf.ReadCreationDateAsync(path, ct);
+
         // Idempotent re-ingestion: drop vectors from a previous run first.
         await vectorStore.DeleteByDocumentAsync(document.Id, ct);
 

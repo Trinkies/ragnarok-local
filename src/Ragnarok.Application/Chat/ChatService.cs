@@ -66,7 +66,7 @@ public sealed class ChatService(
         var trimmedHistory = ContextBudget.SelectHistory(
             ContextBudget.WithoutOldAnswers(history, _options.HistoryAnswers), _options.HistoryMessages, Math.Max(0, _options.MaxContextChars - usedChars));
 
-        var messages = new List<PromptMessage> { PromptMessage.System(PromptBuilder.BuildSystemPrompt(contextHits, priorities, terms)) };
+        var messages = new List<PromptMessage> { PromptMessage.System(PromptBuilder.BuildSystemPrompt(contextHits, priorities, terms, await PublishedAsync(contextHits, ct))) };
         messages.AddRange(trimmedHistory);
         messages.Add(PromptMessage.User(question));
 
@@ -83,6 +83,23 @@ public sealed class ChatService(
 
         var messageId = await SaveAnswerAsync(sessionId, answerText, attributed);
         yield return new AnswerCompleted(messageId, attributed);
+    }
+
+    /// <summary>Publication dates of the documents behind the hits; documents without a date are left out.</summary>
+    private async Task<IReadOnlyDictionary<Guid, DateOnly>> PublishedAsync(IReadOnlyList<SearchHit> hits, CancellationToken ct)
+    {
+        var ids = hits.Select(h => h.Payload.DocumentId).Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return new Dictionary<Guid, DateOnly>();
+        }
+
+        await using var db = await dbFactory.CreateAsync(ct);
+        var dates = await db.Documents.AsNoTracking()
+            .Where(d => ids.Contains(d.Id) && d.PublishedOn != null)
+            .Select(d => new { d.Id, d.PublishedOn })
+            .ToListAsync(ct);
+        return dates.ToDictionary(d => d.Id, d => d.PublishedOn!.Value);
     }
 
     /// <summary>
