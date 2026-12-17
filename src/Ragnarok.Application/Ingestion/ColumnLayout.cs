@@ -10,7 +10,7 @@ namespace Ragnarok.Application.Ingestion;
 public static class ColumnLayout
 {
     /// <summary>Part of the index profile: bump when the reordering changes, so documents are re-indexed.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     private const int MinGutterWidth = 2;
 
@@ -27,6 +27,12 @@ public static class ColumnLayout
     private const double MinLetterShare = 0.6;
     private const int MinLines = 6;
     private const int MinTwoSidedLines = 3;
+
+    /// <summary>
+    /// Share of the shorter column's lines that must have text on both sides. Measured against the shorter column,
+    /// not the whole page: a setup list running down one column beside a short paragraph and a picture is still
+    /// two columns, although most of its lines have nothing on the other side.
+    /// </summary>
     private const double MinTwoSidedShare = 0.25;
 
     /// <summary>Lines that may run through the gutter, e.g. full-width headings or a long title.</summary>
@@ -134,7 +140,8 @@ public static class ColumnLayout
             }
 
             var twoSided = TwoSidedLines(text, start, end);
-            if (twoSided.Count >= Math.Max(MinTwoSidedLines, text.Count * MinTwoSidedShare)
+            if (twoSided.Count >= Math.Max(MinTwoSidedLines, ShorterColumn(text, start, end) * MinTwoSidedShare)
+                && !SplitsListMarkers(twoSided, start)
                 && IsProse(twoSided.Select(l => l[..start]))
                 && IsProse(twoSided.Select(l => l[end..]))
                 && twoSided.Count > bestTwoSided)
@@ -150,10 +157,19 @@ public static class ColumnLayout
     /// <summary>
     /// The longest stretch within [start, end) whose positions are blank on (nearly) the most lines. The tolerance
     /// lets a full-width heading with a space at the gutter, or one long line, not narrow the gutter to nothing.
+    /// Within that stretch the gutter then shrinks to the positions blank on the most lines, if they are still wide
+    /// enough: justified text that reaches one or two characters into the gutter ("feuer-assoziierte") would
+    /// otherwise count as a line across both columns and leave the rest of the block unsplit.
     /// </summary>
     private static (int Start, int End) BlankestStretch(int[] blank, int start, int end, int tolerance)
     {
-        var peak = blank[start..end].Max() - tolerance;
+        var tolerant = LongestRun(blank, start, end, blank[start..end].Max() - tolerance);
+        var strict = LongestRun(blank, tolerant.Start, tolerant.End, blank[tolerant.Start..tolerant.End].Max());
+        return strict.End - strict.Start >= MinGutterWidth ? strict : tolerant;
+    }
+
+    private static (int Start, int End) LongestRun(int[] blank, int start, int end, int peak)
+    {
         (int Start, int End) best = (start, start);
         for (var x = start; x < end; x++)
         {
@@ -178,6 +194,21 @@ public static class ColumnLayout
 
         return best;
     }
+
+    /// <summary>
+    /// A gap between a bullet and its text ("•   2 Einheiten …") is no gutter, although it is blank on every line of an
+    /// indented list. Such a candidate leaves the marker as the last word of most left parts.
+    /// </summary>
+    private static bool SplitsListMarkers(List<string> twoSided, int start) =>
+        twoSided.Count(l => IsListMarker(l[..start].TrimEnd().Split(' ')[^1])) * 2 >= twoSided.Count;
+
+    private static bool IsListMarker(string word) => word.Length is > 0 and <= 3 && !word.Any(char.IsLetter);
+
+    /// <summary>Lines with text left of the gutter or right of it, whichever side has fewer.</summary>
+    private static int ShorterColumn(List<string> lines, int start, int end) =>
+        Math.Min(
+            lines.Count(l => !string.IsNullOrWhiteSpace(l.Length > start ? l[..start] : l)),
+            lines.Count(l => l.Length > end && !string.IsNullOrWhiteSpace(l[end..])));
 
     private static List<string> TwoSidedLines(List<string> lines, int start, int end) =>
         lines.Where(l => l.Length > end && !Crosses(l, start, end)

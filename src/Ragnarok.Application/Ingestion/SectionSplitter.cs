@@ -14,10 +14,13 @@ public sealed record Section(string? Heading, string Text);
 public static partial class SectionSplitter
 {
     /// <summary>Part of the embedding fingerprint: bump when chunk boundaries or headers change, so documents are re-indexed.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     private const int MaxHeadingLength = 90;
     private const int MaxHeadingWords = 8;
+
+    /// <summary>How far a wrapped list item's second line may stand right of the item's text.</summary>
+    private const int HangingIndentSlack = 4;
 
     /// <summary>
     /// Splits one page into sections. <paramref name="carriedHeading"/> is the last heading of the previous page:
@@ -29,17 +32,17 @@ public static partial class SectionSplitter
         var heading = carriedHeading;
         var body = new StringBuilder();
 
-        foreach (var raw in pageText.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
+        var lines = Lines(pageText);
+        for (var i = 0; i < lines.Length; i++)
         {
-            var line = raw.Trim();
-            if (IsHeading(line))
+            if (IsHeadingAt(lines, i))
             {
                 Flush();
-                heading = line;
+                heading = lines[i].Trim();
                 continue;
             }
 
-            body.AppendLine(raw);
+            body.AppendLine(lines[i]);
         }
 
         Flush();
@@ -57,8 +60,64 @@ public static partial class SectionSplitter
     }
 
     /// <summary>The heading in force at the end of the page, also when it is the last line and nothing followed it.</summary>
-    public static string? LastHeading(string pageText, string? carriedHeading) =>
-        pageText.Split('\n').Select(l => l.Trim()).LastOrDefault(IsHeading) ?? carriedHeading;
+    public static string? LastHeading(string pageText, string? carriedHeading)
+    {
+        var lines = Lines(pageText);
+        for (var i = lines.Length - 1; i >= 0; i--)
+        {
+            if (IsHeadingAt(lines, i))
+            {
+                return lines[i].Trim();
+            }
+        }
+
+        return carriedHeading;
+    }
+
+    private static string[] Lines(string pageText) => pageText.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+
+    /// <summary>
+    /// <see cref="IsHeading"/>, and for a numbered line also: the next line does not continue it. Rulebooks number
+    /// their setup steps ("2. Wählt eure Fraktionen aus den zur Verfügung / stehenden aus."); a wrapped step would
+    /// otherwise become a heading, cutting the step off its own text and splitting the list into tiny chunks.
+    /// </summary>
+    private static bool IsHeadingAt(string[] lines, int index)
+    {
+        var line = lines[index].Trim();
+        if (!IsHeading(line))
+        {
+            return false;
+        }
+
+        var numbered = NumberedHeading().Match(line);
+        if (!numbered.Success)
+        {
+            return true;
+        }
+
+        // Lines without letters or digits (an icon glyph between the step and its text) are skipped.
+        var next = lines.Skip(index + 1).FirstOrDefault(l => l.Any(char.IsLetterOrDigit));
+        return next is null || !ContinuesItem(lines[index], numbered.Length - 1, next);
+    }
+
+    /// <summary>
+    /// The next line continues a numbered item when it starts in lower case or with a comma ("stehenden aus.",
+    /// ", füge 1 Zauber …"), or is indented under the item's text, past the number (a hanging indent; pdftotext
+    /// places it give or take a few characters). A heading's own text starts at the margin.
+    /// </summary>
+    /// <param name="numberLength">Characters from the number to the item's first letter ("3. " = 3).</param>
+    private static bool ContinuesItem(string itemLine, int numberLength, string next)
+    {
+        var trimmedNext = next.TrimStart();
+        if (char.IsLower(trimmedNext[0]) || trimmedNext[0] is ',' or ';')
+        {
+            return true;
+        }
+
+        var itemIndent = itemLine.Length - itemLine.TrimStart().Length;
+        var nextIndent = next.Length - trimmedNext.Length;
+        return nextIndent > itemIndent && nextIndent <= itemIndent + numberLength + HangingIndentSlack;
+    }
 
     /// <summary>
     /// A heading is a short line without closing punctuation that is either numbered ("3. Wände und Dach",
@@ -106,6 +165,7 @@ public static partial class SectionSplitter
         heading is null || heading == documentTitle ? documentTitle : $"{documentTitle} › {heading}";
 
     // "3. Text" or "2.1 Text" / "2.1. Text"; not "2 Personen" and not dates like "14.03.2026 Text".
+    // The match ends with the first letter of the text, so its length minus one is the width of the number.
     [GeneratedRegex(@"^(\d{1,2}\.|\d{1,2}(\.\d{1,2})+\.?)\s+\p{L}")]
     private static partial Regex NumberedHeading();
 }

@@ -105,6 +105,21 @@ public sealed class HybridRankerTests
         Assert.Equal(Enumerable.Range(0, 6), fused.Select(h => h.Payload.ChunkIndex));
     }
 
+    [Fact]
+    public void MergeQueries_KeepsTheHitsOfTheQuestionAsAsked()
+    {
+        // Real case: "Wie sieht eine Spielrunde aus?" after two questions about factions was searched as a question
+        // about factions; the page on the course of a round was missing although the question alone found it.
+        var rewritten = new[] { Hit(Manual, 0, 0.56f), Hit(Manual, 1, 0.55f), Hit(Protocol, 0, 0.54f) };
+        var asked = new[] { Hit(Garden, 4, 0.66f), Hit(Protocol, 0, 0.60f) };
+
+        var merged = HybridRanker.MergeQueries(rewritten, asked);
+
+        // Found by both first, then the lists alternate; the rewrite wins ties. Each hit appears once, with its best score.
+        Assert.Equal(new[] { (Protocol, 0), (Manual, 0), (Garden, 4), (Manual, 1) }, merged.Select(Key));
+        Assert.Equal(0.60f, merged[0].Score);
+    }
+
     private static (Guid, int) Key(SearchHit hit) => (hit.Payload.DocumentId, hit.Payload.ChunkIndex);
 
     internal static SearchHit Hit(Guid documentId, int chunk, float score) =>
