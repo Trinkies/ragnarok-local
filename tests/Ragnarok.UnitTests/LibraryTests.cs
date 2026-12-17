@@ -208,6 +208,7 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal(SearchMode.Hybrid, session.SearchMode); // version 3: existing conversations search combined
         var message = await db.ChatMessages.AsNoTracking().SingleAsync();
         Assert.Null(message.Rating); // version 4: feedback columns, existing answers unrated
+        Assert.Equal(DocumentPriority.Normal, (await db.Documents.AsNoTracking().SingleAsync()).Priority); // version 5
     }
 
     private LibraryService Libraries() => new(_db, TimeProvider.System);

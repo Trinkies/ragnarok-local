@@ -16,7 +16,8 @@ public sealed record DocumentDto(
     string? Error,
     DateTime UploadedAtUtc,
     DateTime? ProcessedAtUtc,
-    Guid? LibraryId = null);
+    Guid? LibraryId = null,
+    DocumentPriority Priority = DocumentPriority.Normal);
 
 public enum UploadOutcome
 {
@@ -50,7 +51,7 @@ public sealed class DocumentService(
             .OrderByDescending(d => d.UploadedAtUtc)
             .Select(d => new DocumentDto(
                 d.Id, d.FileName, d.SizeBytes, d.Status, d.PageCount, d.OcrPageCount,
-                d.ChunkCount, d.Error, d.UploadedAtUtc, d.ProcessedAtUtc, d.LibraryId))
+                d.ChunkCount, d.Error, d.UploadedAtUtc, d.ProcessedAtUtc, d.LibraryId, d.Priority))
             .ToListAsync(ct);
     }
 
@@ -125,6 +126,29 @@ public sealed class DocumentService(
         }
 
         document.LibraryId = libraryId;
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>
+    /// Sets how answers weigh the document. Like the library, only the database changes: no re-embedding.
+    /// Returns false if the document does not exist or the value is not a defined priority.
+    /// </summary>
+    public async Task<bool> SetPriorityAsync(Guid documentId, DocumentPriority priority, CancellationToken ct)
+    {
+        if (!Enum.IsDefined(priority))
+        {
+            return false;
+        }
+
+        await using var db = await dbFactory.CreateAsync(ct);
+        var document = await db.Documents.SingleOrDefaultAsync(d => d.Id == documentId, ct);
+        if (document is null)
+        {
+            return false;
+        }
+
+        document.Priority = priority;
         await db.SaveChangesAsync(ct);
         return true;
     }

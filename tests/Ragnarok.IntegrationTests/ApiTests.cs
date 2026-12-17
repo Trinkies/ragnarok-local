@@ -102,6 +102,25 @@ public sealed class ApiTests : IClassFixture<WebAppFactory>, IDisposable
     }
 
     [Fact]
+    public async Task SetPriority_IsListed_UnknownDocumentAndValueAreRejected()
+    {
+        using var client = _factory.CreateClient();
+        var libraryId = await CreateLibraryAsync(client);
+        var uploaded = await client.PostAsync(U("/api/documents"), Upload(UniquePdf(), "faq.pdf", libraryId));
+        var id = (await uploaded.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("documentId").GetGuid();
+
+        var set = await client.PutAsJsonAsync(U($"/api/documents/{id}/priority"), new { priority = "Authoritative" });
+        var unknown = await client.PutAsJsonAsync(U($"/api/documents/{Guid.NewGuid()}/priority"), new { priority = "Excluded" });
+        var invalid = await client.PutAsJsonAsync(U($"/api/documents/{id}/priority"), new { priority = "Wichtig" });
+        var listed = await client.GetStringAsync(U($"/api/documents?libraryId={libraryId}"));
+
+        Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Contains("\"priority\":\"Authoritative\"", listed, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task DeleteConversation_RemovesItWithItsMessages()
     {
         using var client = _factory.CreateClient();

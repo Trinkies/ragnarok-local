@@ -51,7 +51,7 @@ public sealed class ChatService(
         ArgumentException.ThrowIfNullOrWhiteSpace(question);
         question = question.Trim();
 
-        var (history, scope, mode) = await SaveQuestionAndLoadHistoryAsync(sessionId, question, ct);
+        var (history, scope, mode, priorities) = await SaveQuestionAndLoadHistoryAsync(sessionId, question, ct);
 
         var hits = await RetrieveAsync(question, scope, mode, ct);
         var contextHits = ContextBudget.SelectHits(hits, _options.MaxContextChars * 2 / 3);
@@ -65,7 +65,7 @@ public sealed class ChatService(
         var trimmedHistory = ContextBudget.SelectHistory(
             history, _options.HistoryMessages, Math.Max(0, _options.MaxContextChars - usedChars));
 
-        var messages = new List<PromptMessage> { PromptMessage.System(PromptBuilder.BuildSystemPrompt(contextHits)) };
+        var messages = new List<PromptMessage> { PromptMessage.System(PromptBuilder.BuildSystemPrompt(contextHits, priorities)) };
         messages.AddRange(trimmedHistory);
         messages.Add(PromptMessage.User(question));
 
@@ -145,7 +145,7 @@ public sealed class ChatService(
         }
     }
 
-    private async Task<(IReadOnlyList<PromptMessage> History, IReadOnlyCollection<Guid>? Scope, SearchMode Mode)> SaveQuestionAndLoadHistoryAsync(
+    private async Task<(IReadOnlyList<PromptMessage> History, IReadOnlyCollection<Guid>? Scope, SearchMode Mode, IReadOnlyDictionary<Guid, DocumentPriority> Priorities)> SaveQuestionAndLoadHistoryAsync(
         Guid sessionId, string question, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateAsync(ct);
@@ -177,16 +177,29 @@ public sealed class ChatService(
         });
         await db.SaveChangesAsync(ct);
 
+        // Only documents whose priority differs from Normal are loaded; excluded ones leave the search scope.
+        var libraryId = session.LibraryId;
+        var marked = await db.Documents.AsNoTracking()
+            .Where(d => (libraryId == null || d.LibraryId == libraryId) && d.Priority != DocumentPriority.Normal)
+            .Select(d => new { d.Id, d.Priority })
+            .ToListAsync(ct);
+        var excluded = marked.Where(d => d.Priority == DocumentPriority.Excluded).Select(d => d.Id).ToHashSet();
+
         IReadOnlyCollection<Guid>? scope = null;
-        if (session.LibraryId is { } libraryId)
+        if (libraryId is not null || excluded.Count > 0)
         {
-            scope = await db.Documents.AsNoTracking().Where(d => d.LibraryId == libraryId).Select(d => d.Id).ToListAsync(ct);
+            scope = await db.Documents.AsNoTracking()
+                .Where(d => (libraryId == null || d.LibraryId == libraryId) && d.Priority != DocumentPriority.Excluded)
+                .Select(d => d.Id)
+                .ToListAsync(ct);
         }
+
+        var priorities = marked.Where(d => d.Priority != DocumentPriority.Excluded).ToDictionary(d => d.Id, d => d.Priority);
 
         var prompt = history
             .Select(m => m.Role == ChatRole.User ? PromptMessage.User(m.Content) : PromptMessage.Assistant(m.Content))
             .ToList();
-        return (prompt, scope, session.SearchMode);
+        return (prompt, scope, session.SearchMode, priorities);
     }
 
     private async Task<Guid> SaveAnswerAsync(Guid sessionId, string answer, IReadOnlyList<SourceRef> sources)

@@ -186,6 +186,7 @@ Die Web-App bietet unter `/api` dieselben Funktionen wie die Oberfläche, damit 
 |---|---|
 | `GET /api/libraries` · `POST /api/libraries` · `DELETE /api/libraries/{id}` | Sammlungen auflisten, anlegen, löschen (nur leere) |
 | `GET /api/documents?libraryId=` · `POST /api/documents` · `PUT /api/documents/{id}/library` · `DELETE /api/documents/{id}` | Dokumente auflisten, hochladen (multipart, Feld `file`, optional `libraryId`), verschieben, löschen |
+| `PUT /api/documents/{id}/priority` | Gewicht eines Dokuments in Antworten (`priority`): `Authoritative` (z. B. FAQ, Errata) gilt bei Widersprüchen vorrangig, `Supplementary` (z. B. inoffizielle Erklärungen) tritt zurück, `Excluded` wird nicht durchsucht, `Normal` ist der Standard. Markierte Quellen werden im Prompt gekennzeichnet; kein Neu-Einlesen nötig |
 | `POST /api/ask` | Einzelfrage, optional auf eine Sammlung beschränkt und mit Suchart (`searchMode`: `Hybrid`, `Semantic`, `Keyword`); Antwort mit den verwendeten Quellen |
 | `POST /api/conversations` · `POST /api/conversations/{id}/messages` · `GET /api/conversations/{id}/messages` · `DELETE /api/conversations/{id}` | Unterhaltung mit Verlauf (optional `libraryId`, `searchMode`): anlegen, Frage stellen, Verlauf abrufen, mit allen Nachrichten löschen |
 | `POST /api/conversations/{id}/messages/stream` | wie oben, Antwort als Server-Sent Events: `sources`, `token` …, `done` |

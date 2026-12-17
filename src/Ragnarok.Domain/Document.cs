@@ -19,6 +19,9 @@ public sealed class Document
 
     public DocumentStatus Status { get; set; } = DocumentStatus.Queued;
 
+    /// <summary>Weight of the document when sources disagree; excluded documents are not searched.</summary>
+    public DocumentPriority Priority { get; set; } = DocumentPriority.Normal;
+
     public int PageCount { get; set; }
 
     public int OcrPageCount { get; set; }
@@ -62,4 +65,22 @@ public enum DocumentStatus
     Processing = 1,
     Ready = 2,
     Failed = 3,
+}
+
+/// <summary>
+/// How an answer treats a document next to the others in its library. Changing it needs no re-embedding:
+/// the search filters by document id and the prompt marks the sources.
+/// </summary>
+public enum DocumentPriority
+{
+    /// <summary>Kept, but left out of the search (e.g. an outdated edition).</summary>
+    Excluded = 0,
+
+    /// <summary>Explains, but yields when it disagrees with other sources (e.g. unofficial summaries).</summary>
+    Supplementary = 1,
+
+    Normal = 2,
+
+    /// <summary>Wins when sources disagree (e.g. errata, FAQ, official clarifications).</summary>
+    Authoritative = 3,
 }
