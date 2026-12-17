@@ -47,6 +47,35 @@ public sealed class SectionSplitterTests
     }
 
     [Fact]
+    public void Split_WrappedSetupSteps_AreNoHeadings()
+    {
+        // Real case (text made up): every setup step of a rulebook became a heading, so "Im Grundspiel gibt es drei
+        // Fraktionen" lost its step and the step list fell apart into chunks of two lines.
+        const string page = """
+            VORBEREITUNG
+            1. Wählt ein Szenario aus dem Szenarioheft.
+            2. Wählt eure Fraktionen aus den zur Verfügung
+               stehenden aus. Im Grundspiel gibt es drei.
+            3. Bestimmt einen eurer Fraktionshelden zu eurem
+               Haupthelden.
+            17. Teilt die neutralen Einheiten nach ihrem
+
+                
+                Rang in 4 Stapel auf.
+            4. Spielablauf
+            Gespielt wird im Uhrzeigersinn.
+            """;
+
+        var sections = SectionSplitter.Split(page, carriedHeading: null);
+
+        Assert.Equal(["VORBEREITUNG", "4. Spielablauf"], sections.Select(s => s.Heading));
+        Assert.Contains("2. Wählt eure Fraktionen aus den zur Verfügung\n   stehenden aus.", sections[0].Text, StringComparison.Ordinal);
+        Assert.Contains("17. Teilt", sections[0].Text, StringComparison.Ordinal);
+        Assert.Equal("4. Spielablauf", SectionSplitter.LastHeading(page, null));
+        Assert.Equal("VORBEREITUNG", SectionSplitter.LastHeading(page[..page.IndexOf("4. Spielablauf", StringComparison.Ordinal)], null));
+    }
+
+    [Fact]
     public void Split_TextBeforeFirstHeading_BelongsToCarriedHeading()
     {
         var sections = SectionSplitter.Split("Fortsetzung von Seite 1.\n5. Störungen\nText.", "4. Reinigung");

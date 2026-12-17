@@ -53,8 +53,20 @@ public sealed class ChatService(
 
         var (history, scope, mode, priorities, glossary) = await SaveQuestionAndLoadHistoryAsync(sessionId, question, ct);
 
-        var (searchQuery, terms) = GlossaryExpansion.Expand(await SearchQueryAsync(history, question, ct), Glossary.Parse(glossary));
+        var groups = Glossary.Parse(glossary);
+        var rewritten = await SearchQueryAsync(history, question, ct);
+        var (searchQuery, terms) = GlossaryExpansion.Expand(rewritten, groups);
         var hits = await RetrieveAsync(searchQuery, scope, mode, ct);
+        if (rewritten != question)
+        {
+            // A small model sometimes carries the topic of earlier questions into a question that needed no
+            // rewriting ("Wie sieht eine Spielrunde aus?" after questions about factions). Searching the question
+            // as asked as well keeps its own hits in the context; the rewrite still adds what the question left open.
+            var (asked, askedTerms) = GlossaryExpansion.Expand(question, groups);
+            hits = Diverse(HybridRanker.MergeQueries(hits, await RetrieveAsync(asked, scope, mode, ct)));
+            terms = [.. terms, .. askedTerms.Where(g => !terms.Any(t => t.SequenceEqual(g)))];
+        }
+
         var contextHits = ContextBudget.SelectHits(hits, _options.MaxContextChars * 2 / 3);
         var sources = contextHits
             .Select((h, i) => new SourceRef(

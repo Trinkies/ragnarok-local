@@ -65,4 +65,23 @@ public static class HybridRanker
 
     private static double Rrf(Dictionary<(Guid, int), int> ranks, (Guid, int) key) =>
         ranks.TryGetValue(key, out var rank) ? 1.0 / (RrfK + rank) : 0;
+
+    /// <summary>
+    /// Merges the hits of two searches for the same question (the rewritten follow-up and the question as asked)
+    /// by reciprocal rank fusion: hits both searches found come first, then the two lists alternate.
+    /// </summary>
+    /// <param name="first">Hits of the first search, best first; it wins ties.</param>
+    /// <param name="second">Hits of the second search, best first.</param>
+    public static IReadOnlyList<SearchHit> MergeQueries(IReadOnlyList<SearchHit> first, IReadOnlyList<SearchHit> second)
+    {
+        var firstRank = Ranks(first);
+        var secondRank = Ranks(second);
+        return first.Concat(second)
+            .GroupBy(Key)
+            .Select(g => (Hit: g.MaxBy(h => h.Score)!, Score: Rrf(firstRank, g.Key) + Rrf(secondRank, g.Key), First: firstRank.ContainsKey(g.Key)))
+            .OrderByDescending(x => x.Score)
+            .ThenByDescending(x => x.First)
+            .Select(x => x.Hit)
+            .ToList();
+    }
 }

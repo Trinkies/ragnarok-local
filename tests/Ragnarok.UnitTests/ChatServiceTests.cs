@@ -136,7 +136,8 @@ public sealed class ChatServiceTests : IDisposable
         model.RewriteReply = "Suchanfrage: „Welche Fraktionen gibt es in Cove und Conflux?“\nErklärung: …";
         await CollectAsync(service.AskAsync(sessionId, "Was ist mit Cove und Conflux?", CancellationToken.None));
 
-        Assert.Equal("Welche Fraktionen gibt es in Cove und Conflux?", _embeddings.Inputs[^1]);
+        // The rewritten query and the question as asked are both searched.
+        Assert.Equal(["Welche Fraktionen gibt es in Cove und Conflux?", "Was ist mit Cove und Conflux?"], _embeddings.Inputs[^2..]);
         Assert.Equal("Was ist mit Cove und Conflux?", model.LastPrompt![^1].Content);
         var rewriteInput = Assert.Single(model.RewritePrompts)[^1].Content;
         Assert.Contains("- Welche Fraktionen gibt es?", rewriteInput, StringComparison.Ordinal);
@@ -156,6 +157,19 @@ public sealed class ChatServiceTests : IDisposable
 
         Assert.Equal("Und danach?", _embeddings.Inputs[^1]);
         Assert.IsType<AnswerCompleted>(events[^1]);
+    }
+
+    [Fact]
+    public async Task AskAsync_StandaloneFollowUp_IsSearchedOnce()
+    {
+        _vectors.Hits = [Hit("Text", page: 1, score: 0.7f)];
+        var sessionId = await CreateSessionAsync();
+        var service = CreateService(new FakeChatModel("ok")); // rewrite echoes the question: nothing to resolve
+
+        await CollectAsync(service.AskAsync(sessionId, "Welche Fraktionen gibt es?", CancellationToken.None));
+        await CollectAsync(service.AskAsync(sessionId, "Wie sieht eine Spielrunde aus?", CancellationToken.None));
+
+        Assert.Equal(["Welche Fraktionen gibt es?", "Wie sieht eine Spielrunde aus?"], _embeddings.Inputs);
     }
 
     [Fact]

@@ -196,4 +196,92 @@ public class ColumnLayoutTests
             ],
             lines);
     }
+
+    [Fact]
+    public void Reorder_JustifiedLineReachingIntoTheGutter_StillSplits()
+    {
+        // Real case (shape only, text made up): a justified box line ("und        feuer-assoziierte") ends two characters
+        // further right than the rest of its column. It counted as a line across both columns, so the boxes below it
+        // were read across and two expansions were mixed in one sentence.
+        const string page = """
+            Sturmküste-Erweiterung                   Sternenturm-Erweiterung
+                  Enthält    die    Sturm-                  Enthält die Sternen-
+                  küsten-Fraktion: Wilde                    turm-Fraktion: Gelehrte
+                  und       salzbewässerte                  mit Büchern und Karten
+                  Seeleute unter dem Kom-                   unter der Führung von
+                  mando von Kapitänen.                      Astronomen.
+            Neue Spielelemente: Schiffe und           Neue Spielelemente: Türme
+            Häfen an jeder Küste.                     und Sternkarten.
+            Glutberg-Erweiterung                      Nebeltal-Erweiterung
+                  Enthält die Glutberg-                     Enthält die Nebeltal-
+                  Fraktion: Schmiede aus                    Fraktion: Seher aus dem
+                  dem Vulkan, die Burgen                    Nebel, die verdeckt
+                  härten.                                   ziehen.
+            """;
+
+        var text = ColumnLayout.Reorder(page);
+
+        Assert.DoesNotContain(text.Split('\n'), l => l.Contains("salzbewässerte", StringComparison.Ordinal) && l.Contains("Büchern", StringComparison.Ordinal));
+        Assert.Contains("und       salzbewässerte\n", text, StringComparison.Ordinal);
+        Assert.Contains("Seeleute unter dem Kom-\n", text, StringComparison.Ordinal);
+        Assert.True(text.IndexOf("Häfen an jeder Küste.", StringComparison.Ordinal) < text.IndexOf("Sternenturm-Erweiterung", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Reorder_LongStepListBesideAShortParagraph_IsTwoColumns()
+    {
+        // Real case (shape only, text made up): the setup steps run down the right column, the left column holds a
+        // short paragraph and the base factions below a picture. Only a few lines have text on both sides, which
+        // was too few for the whole page although it is plenty for the short column.
+        const string page = """
+            Diese Seite führt euch durch den Aufbau           3. Bestimmt einen eurer Helden zu eurem
+            einer Partie aus dem Szenarioheft.                   Haupthelden.
+                1. Wählt ein Szenario aus dem Heft.           4. Nehmt euch das folgende Material
+                   Für die erste Partie empfehlen wir            eurer Fraktion:
+                   das Szenario „Grünes Tal“.                     a) 1 Heldentableau
+                                                                  b) 2 Heldenfiguren
+                2. Wählt eure Fraktionen aus den              c) 7 Gebäudeplättchen
+                   verfügbaren aus. Im Grundspiel gibt es      d) 1 Stadttableau
+                   drei Fraktionen.                               e) 7 Einheitenkarten
+                                                              5. Legt einen Marker auf das erste
+                                                                 Feld eures Heldentableaus.
+                                                              6. Baut das Spiel entsprechend der
+                                                                 Anzahl der Fraktionen auf.
+                                                              7. Legt euer Stadttableau vor euch
+                                                                 und die Gebäudeplättchen daneben.
+                                                              8. Stellt euer Starteinkommen ein,
+                                                                 wie es das Szenario vorgibt.
+                                                              9. Legt die Ressourcen als Vorrat
+                                                                 in die Mitte des Tisches.
+            """;
+
+        var text = string.Join('\n', ColumnLayout.Reorder(page).Split('\n').Select(l => l.Trim()));
+
+        Assert.Contains("2. Wählt eure Fraktionen aus den\nverfügbaren aus. Im Grundspiel gibt es\ndrei Fraktionen.", text, StringComparison.Ordinal);
+        Assert.True(text.IndexOf("drei Fraktionen.", StringComparison.Ordinal) < text.IndexOf("3. Bestimmt", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Reorder_GapBetweenBulletAndText_IsNoGutter()
+    {
+        // Real case (shape only, text made up): the right column holds bullet lists ("•   2 Einheiten …"). The gap
+        // after the bullets is blank on every line, which made it look like a gutter: bullets and text came apart.
+        const string page = """
+            Endlich sind die Wächter auf ihre Inseln          STARTEINHEITEN
+            zurückgedrängt. Als einer der Fürsten, die        Jede Fraktion beginnt mit diesen Einheiten:
+            jetzt frei sind, wollt ihr diese Länder               •   2 Einheiten mit den höchsten Kosten
+            unter eurer Herrschaft vereinen.                          auf der schwachen Seite
+            FRAKTIONSANZAHL                                   ZUSÄTZLICHE REGELN
+            2 Fraktionen                                          •   Anstatt den Zauberstapel zweimal zu
+                                                                      durchsuchen, durchsucht ihr ihn
+            SZENARIOLÄNGE                                             nur einmal.
+            7 Runden                                              •   Ihr könnt keinen Nebenhelden rekrutieren.
+            """;
+
+        var text = ColumnLayout.Reorder(page);
+
+        Assert.Contains("•   2 Einheiten mit den höchsten Kosten", text, StringComparison.Ordinal);
+        Assert.Contains("•   Ihr könnt keinen Nebenhelden rekrutieren.", text, StringComparison.Ordinal);
+        Assert.True(text.IndexOf("7 Runden", StringComparison.Ordinal) < text.IndexOf("STARTEINHEITEN", StringComparison.Ordinal));
+    }
 }
