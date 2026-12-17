@@ -57,6 +57,15 @@ public sealed class RagOptions
     /// </summary>
     public int HistoryAnswers { get; set; } = 1;
 
+    /// <summary>
+    /// How many of the best hits are joined with the neighbouring chunks of their section (0 = off), so a list
+    /// that runs over several chunks reaches the model in one piece. See <see cref="Chat.SectionExpansion"/>.
+    /// </summary>
+    public int ExpandSections { get; set; } = 2;
+
+    /// <summary>Longest text of a joined section, in characters.</summary>
+    public int MaxSectionChars { get; set; } = 3000;
+
     /// <summary>Rewrite follow-up questions into standalone search queries with the chat model (one extra, short call).</summary>
     public bool RewriteFollowUps { get; set; } = true;
 }

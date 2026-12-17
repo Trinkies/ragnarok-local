@@ -145,6 +145,53 @@ public sealed class ChatServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AskAsync_JoinsTheBestHitWithTheRestOfItsSection()
+    {
+        // Real case: the page with seven expansions was three chunks; the model saw two and named five factions.
+        var doc = Guid.NewGuid();
+        const string header = "Regelheft › ERWEITERUNGEN MIT NEUEN FRAKTIONEN";
+        ChunkPayload Chunk(int index, string body, int page = 70, string head = header) => new(doc, "regel.pdf", page, index, head + "\n" + body, false);
+        _vectors.Hits = [new SearchHit(Chunk(5, "Sturmküste: Seefahrer."), 0.6f), new SearchHit(Chunk(6, "Glutberg: Schmiede."), 0.55f)];
+        _vectors.StoredChunks.AddRange(
+        [
+            Chunk(3, "Andere Seite.", page: 69),
+            Chunk(4, "Sternenturm: Gelehrte."),
+            Chunk(5, "Sturmküste: Seefahrer."),
+            Chunk(6, "Glutberg: Schmiede."),
+            Chunk(7, "Nebeltal: Seher."),
+            Chunk(8, "Etwas anderes.", head: "Regelheft › SPIELENDE"),
+        ]);
+        var sessionId = await CreateSessionAsync();
+        var model = new FakeChatModel("ok");
+
+        var events = await CollectAsync(CreateService(model).AskAsync(sessionId, "Welche Fraktionen gibt es?", CancellationToken.None));
+
+        // One source with the whole section in reading order; the second hit is part of it and not sent twice.
+        var source = Assert.Single(Assert.IsType<SourcesFound>(events[0]).Sources);
+        Assert.Equal(70, source.PageNumber);
+        var prompt = model.LastPrompt![0].Content;
+        var order = new[] { "Sternenturm", "Sturmküste", "Glutberg", "Nebeltal" }.Select(f => prompt.IndexOf(f, StringComparison.Ordinal)).ToList();
+        Assert.DoesNotContain(-1, order);
+        Assert.Equal(order.Order(), order);
+        Assert.DoesNotContain("Andere Seite", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("Etwas anderes", prompt, StringComparison.Ordinal);
+        Assert.Equal(1, prompt.Split("Glutberg").Length - 1);
+    }
+
+    [Fact]
+    public async Task AskAsync_LoadingNeighboursFails_AnswersWithTheHitsAsFound()
+    {
+        _vectors.Hits = [Hit("Text", page: 1, score: 0.7f)];
+        _vectors.FailGetChunks = true;
+        var sessionId = await CreateSessionAsync();
+
+        var events = await CollectAsync(CreateService(new FakeChatModel("ok")).AskAsync(sessionId, "Frage", CancellationToken.None));
+
+        Assert.Single(Assert.IsType<SourcesFound>(events[0]).Sources);
+        Assert.IsType<AnswerCompleted>(events[^1]);
+    }
+
+    [Fact]
     public async Task AskAsync_RewriteFails_SearchesWithTheQuestionItself()
     {
         _vectors.Hits = [Hit("Text", page: 1, score: 0.7f)];

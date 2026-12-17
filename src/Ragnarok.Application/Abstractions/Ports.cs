@@ -48,6 +48,9 @@ public interface IVectorStore
 
     Task DeleteByDocumentAsync(Guid documentId, CancellationToken ct);
 
+    /// <summary>Stored chunks of one document by their chunk index, in any order; missing indices are left out.</summary>
+    Task<IReadOnlyList<ChunkPayload>> GetChunksAsync(Guid documentId, IReadOnlyCollection<int> chunkIndices, CancellationToken ct);
+
     /// <summary>
     /// False when the collection for the current embedding profile does not exist yet, e.g. after the
     /// embedding model or its prefixes changed. Then every document has to be embedded again.

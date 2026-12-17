@@ -353,6 +353,9 @@ internal sealed class ApiFakes
 
         public Task DeleteByDocumentAsync(Guid documentId, CancellationToken ct) => Task.CompletedTask;
 
+        public Task<IReadOnlyList<ChunkPayload>> GetChunksAsync(Guid documentId, IReadOnlyCollection<int> chunkIndices, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ChunkPayload>>([]);
+
         public Task<bool> CollectionExistsAsync(CancellationToken ct) => Task.FromResult(true);
 
         public Task DeleteStaleCollectionsAsync(CancellationToken ct) => Task.CompletedTask;

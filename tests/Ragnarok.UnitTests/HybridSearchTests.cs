@@ -18,6 +18,22 @@ public sealed class KeywordEncoderTests
     }
 
     [Fact]
+    public void Words_DropQuestionWordsThatSayNothingAboutTheTopic() =>
+        Assert.Equal(new[] { "fraktionen" }, KeywordEncoder.Words("Wie viele Fraktionen gibt es insgesamt?"));
+
+    [Fact]
+    public void Document_HeaderTermsWeighMore()
+    {
+        // A section named after the question's topic beats a chunk that mentions the word once in passing.
+        var section = KeywordEncoder.EncodeDocument("Regel › FRAKTIONEN\nSturmküste und Glutberg.");
+        var passing = KeywordEncoder.EncodeDocument("Regel › AUFBAU\nJede Fraktionen-Mappe liegt bereit.");
+        var term = KeywordEncoder.EncodeQuery("fraktionen").Indices[0];
+
+        float Weight(SparseVector v) => v.Values[v.Indices.ToList().IndexOf(term)];
+        Assert.True(Weight(section) > Weight(passing));
+    }
+
+    [Fact]
     public void Query_FindsCompoundThroughFourLetterPieces()
     {
         var query = KeywordEncoder.EncodeQuery("Wann wurde die K3 zuletzt gewartet?");

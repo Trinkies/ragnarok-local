@@ -33,7 +33,8 @@ public static class PromptBuilder
     internal const string PriorityRule = """
         8. Some sources are marked. A source marked [authoritative] (for example errata, FAQ or official
            clarifications) wins when sources disagree. A source marked [supplementary] (for example an
-           unofficial explanation) may help to explain, but when it disagrees with another source, follow the other one.
+           unofficial explanation) is a valid source: use its facts like any other. Only when it disagrees with
+           another source, follow the other one. Do not mention these marks in your answer.
         """;
 
     /// <summary>
