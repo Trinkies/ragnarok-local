@@ -75,6 +75,7 @@ public static class ApiEndpoints
         var conversations = api.MapGroup("/conversations").WithTags("Conversations");
         conversations.MapPost("/", CreateConversationAsync).WithSummary("Starts a conversation, optionally limited to a library.");
         conversations.MapGet("/{id:guid}/messages", GetMessagesAsync).WithSummary("Returns the messages of a conversation.");
+        conversations.MapDelete("/{id:guid}", DeleteConversationAsync).WithSummary("Deletes a conversation with its messages.");
         conversations.MapPost("/{id:guid}/messages", AskInConversationAsync)
             .WithSummary("Asks a question in a conversation and returns the complete answer.");
         conversations.MapPost("/{id:guid}/messages/stream", StreamAsync)
@@ -170,6 +171,18 @@ public static class ApiEndpoints
         var mode = request.SearchMode ?? SearchMode.Hybrid;
         var id = await sessions.CreateAsync(request.LibraryId, mode, ct);
         return TypedResults.Created($"/api/conversations/{id}", new ConversationResponse(id, request.LibraryId, mode));
+    }
+
+    private static async Task<Results<NoContent, NotFound>> DeleteConversationAsync(
+        Guid id, ChatSessionService sessions, CancellationToken ct)
+    {
+        if (!await sessions.ExistsAsync(id, ct))
+        {
+            return TypedResults.NotFound();
+        }
+
+        await sessions.DeleteAsync(id, ct);
+        return TypedResults.NoContent();
     }
 
     private static async Task<Results<Ok<IReadOnlyList<ChatMessageDto>>, NotFound>> GetMessagesAsync(
