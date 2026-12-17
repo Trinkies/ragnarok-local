@@ -20,6 +20,9 @@ public sealed record CreateConversationRequest(Guid? LibraryId, SearchMode? Sear
 
 public sealed record AssignLibraryRequest(Guid? LibraryId);
 
+/// <summary>Excluded, Supplementary, Normal or Authoritative.</summary>
+public sealed record SetPriorityRequest(DocumentPriority Priority);
+
 /// <summary>Helpful, NotHelpful, or null to remove the rating.</summary>
 public sealed record RateRequest(AnswerRating? Rating);
 
@@ -66,6 +69,9 @@ public static class ApiEndpoints
             .DisableAntiforgery()
             .WithMetadata(new RequestSizeLimitAttribute(maxUploadMb * 1024L * 1024L));
         documents.MapPut("/{id:guid}/library", AssignLibraryAsync).WithSummary("Moves a document into a library (null: none).");
+        documents.MapPut("/{id:guid}/priority", async (Guid id, SetPriorityRequest body, DocumentService service, CancellationToken ct) =>
+                await service.SetPriorityAsync(id, body.Priority, ct) ? Results.NoContent() : Results.NotFound())
+            .WithSummary("Sets how answers weigh the document: Authoritative wins when sources disagree, Supplementary yields, Excluded is not searched.");
         documents.MapDelete("/{id:guid}", async (Guid id, DocumentService service, CancellationToken ct) =>
         {
             await service.DeleteAsync(id, ct);

@@ -11,8 +11,17 @@ public static class SchemaUpgrader
 {
     public static async Task UpgradeAsync(AppDbContext db, CancellationToken ct)
     {
-        // PostgreSQL support starts with the current schema, so there are no old PostgreSQL databases to
-        // upgrade yet. A later schema change needs a PostgreSQL step here too (or EF Core migrations).
+        // PostgreSQL support started with schema version 4, so it only needs the later steps.
+        if (db.Database.IsNpgsql())
+        {
+            // Version 5: priority per document.
+            await ExecuteAsync(
+                db,
+                """ALTER TABLE "Documents" ADD COLUMN IF NOT EXISTS "Priority" character varying(16) NOT NULL DEFAULT 'Normal';""",
+                ct);
+            return;
+        }
+
         if (!db.Database.IsSqlite())
         {
             return;
@@ -39,6 +48,9 @@ public static class SchemaUpgrader
         // Version 4: feedback on answers.
         await AddColumnAsync(db, "ChatMessages", "Rating", "TEXT NULL", ct);
         await AddColumnAsync(db, "ChatMessages", "RatedAtUtc", "TEXT NULL", ct);
+
+        // Version 5: priority per document.
+        await AddColumnAsync(db, "Documents", "Priority", "TEXT NOT NULL DEFAULT 'Normal'", ct);
     }
 
     private static async Task AddLibraryColumnAsync(AppDbContext db, string table, CancellationToken ct)

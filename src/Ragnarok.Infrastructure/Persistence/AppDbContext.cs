@@ -23,6 +23,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(d => d.StoragePath).HasMaxLength(400).IsRequired();
             e.Property(d => d.Sha256).HasMaxLength(64).IsRequired();
             e.Property(d => d.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(d => d.Priority).HasConversion<string>().HasMaxLength(16);
             e.Property(d => d.Error).HasMaxLength(2000);
             e.HasIndex(d => d.Sha256).IsUnique();
             e.HasIndex(d => d.UploadedAtUtc);
