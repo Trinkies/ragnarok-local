@@ -51,9 +51,9 @@ public sealed class ChatService(
         ArgumentException.ThrowIfNullOrWhiteSpace(question);
         question = question.Trim();
 
-        var (history, scope, mode, priorities) = await SaveQuestionAndLoadHistoryAsync(sessionId, question, ct);
+        var (history, scope, mode, priorities, glossary) = await SaveQuestionAndLoadHistoryAsync(sessionId, question, ct);
 
-        var searchQuery = await SearchQueryAsync(history, question, ct);
+        var (searchQuery, terms) = GlossaryExpansion.Expand(await SearchQueryAsync(history, question, ct), Glossary.Parse(glossary));
         var hits = await RetrieveAsync(searchQuery, scope, mode, ct);
         var contextHits = ContextBudget.SelectHits(hits, _options.MaxContextChars * 2 / 3);
         var sources = contextHits
@@ -66,7 +66,7 @@ public sealed class ChatService(
         var trimmedHistory = ContextBudget.SelectHistory(
             ContextBudget.WithoutOldAnswers(history, _options.HistoryAnswers), _options.HistoryMessages, Math.Max(0, _options.MaxContextChars - usedChars));
 
-        var messages = new List<PromptMessage> { PromptMessage.System(PromptBuilder.BuildSystemPrompt(contextHits, priorities)) };
+        var messages = new List<PromptMessage> { PromptMessage.System(PromptBuilder.BuildSystemPrompt(contextHits, priorities, terms)) };
         messages.AddRange(trimmedHistory);
         messages.Add(PromptMessage.User(question));
 
@@ -192,7 +192,7 @@ public sealed class ChatService(
         }
     }
 
-    private async Task<(IReadOnlyList<PromptMessage> History, IReadOnlyCollection<Guid>? Scope, SearchMode Mode, IReadOnlyDictionary<Guid, DocumentPriority> Priorities)> SaveQuestionAndLoadHistoryAsync(
+    private async Task<(IReadOnlyList<PromptMessage> History, IReadOnlyCollection<Guid>? Scope, SearchMode Mode, IReadOnlyDictionary<Guid, DocumentPriority> Priorities, string? Glossary)> SaveQuestionAndLoadHistoryAsync(
         Guid sessionId, string question, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateAsync(ct);
@@ -246,7 +246,10 @@ public sealed class ChatService(
         var prompt = history
             .Select(m => m.Role == ChatRole.User ? PromptMessage.User(m.Content) : PromptMessage.Assistant(m.Content))
             .ToList();
-        return (prompt, scope, session.SearchMode, priorities);
+        var glossary = libraryId is null
+            ? null
+            : await db.Libraries.AsNoTracking().Where(l => l.Id == libraryId).Select(l => l.Glossary).SingleOrDefaultAsync(ct);
+        return (prompt, scope, session.SearchMode, priorities, glossary);
     }
 
     private async Task<Guid> SaveAnswerAsync(Guid sessionId, string answer, IReadOnlyList<SourceRef> sources)

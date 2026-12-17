@@ -18,6 +18,8 @@ public sealed class LibraryTests : IDisposable
 
     private readonly InMemoryDb _db = new();
     private readonly FakeVectorStore _vectors = new();
+    private readonly FakeEmbeddings _embeddings = new();
+    private readonly FakeChatModel _model = new("Antwort");
     private readonly FakeFileStore _files = new();
 
     [Theory]
@@ -110,6 +112,41 @@ public sealed class LibraryTests : IDisposable
         Assert.Empty(_vectors.DeletedDocuments);
         Assert.True(await service.AssignLibraryAsync(documentId, null, CancellationToken.None));
         Assert.Empty(await service.ListAsync(library, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Glossary_IsNormalizedListedAndRemovable_UnknownLibraryRejected()
+    {
+        var library = await CreateLibraryAsync("HoMM");
+
+        var set = await Libraries().SetGlossaryAsync(library, " Rampart =Schutzwall\r\n\nCove, Buchten\nnur ein Begriff ", CancellationToken.None);
+        var listed = Assert.Single(await Libraries().ListAsync(CancellationToken.None)).Glossary;
+        var unknown = await Libraries().SetGlossaryAsync(Guid.NewGuid(), "a = b", CancellationToken.None);
+        var tooLong = await Libraries().SetGlossaryAsync(library, string.Concat(Enumerable.Repeat("Begriff = Wort\n", 400)), CancellationToken.None);
+        await Libraries().SetGlossaryAsync(library, "  ", CancellationToken.None);
+
+        Assert.Equal(LibraryOutcome.Updated, set.Outcome);
+        Assert.Equal("Rampart = Schutzwall\nCove = Buchten", listed);
+        Assert.Equal(LibraryOutcome.NotFound, unknown.Outcome);
+        Assert.Equal(LibraryOutcome.TooLong, tooLong.Outcome);
+        Assert.Null(Assert.Single(await Libraries().ListAsync(CancellationToken.None)).Glossary);
+    }
+
+    [Fact]
+    public async Task Ask_InLibraryWithGlossary_SearchesBothNames_AndTellsTheModel()
+    {
+        // Real case: "Rampart", "Cove", "Conflux" (English edition) against German booklets (Schutzwall, Buchten, Konflux).
+        var library = await CreateLibraryAsync("HoMM");
+        await Libraries().SetGlossaryAsync(library, "Rampart = Schutzwall\nCove = Buchten\nInferno = Inferno-Erweiterung", CancellationToken.None);
+        _vectors.Hits = [Hit(await AddDocumentAsync(library), "Schutzwall-Erweiterung", 0.9f)];
+        var sessionId = await Sessions().CreateAsync(library, CancellationToken.None);
+
+        await AskAsync(sessionId, "Was ist die Rampart-Fraktion?");
+
+        Assert.Equal("Was ist die Rampart-Fraktion? (Schutzwall)", _embeddings.Inputs[^1]);
+        Assert.Contains("- Rampart = Schutzwall", _model.LastPrompt![0].Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Buchten", _model.LastPrompt![0].Content, StringComparison.Ordinal);
+        Assert.Equal("Was ist die Rampart-Fraktion?", _model.LastPrompt![^1].Content);
     }
 
     [Fact]
@@ -209,6 +246,7 @@ public sealed class LibraryTests : IDisposable
         var message = await db.ChatMessages.AsNoTracking().SingleAsync();
         Assert.Null(message.Rating); // version 4: feedback columns, existing answers unrated
         Assert.Equal(DocumentPriority.Normal, (await db.Documents.AsNoTracking().SingleAsync()).Priority); // version 5
+        Assert.Null((await db.Libraries.AsNoTracking().SingleAsync()).Glossary); // version 6
     }
 
     private LibraryService Libraries() => new(_db, TimeProvider.System);
@@ -241,9 +279,9 @@ public sealed class LibraryTests : IDisposable
     {
         var service = new ChatService(
             _db,
-            new FakeEmbeddings(),
+            _embeddings,
             _vectors,
-            new FakeChatModel("Antwort"),
+            _model,
             Microsoft.Extensions.Options.Options.Create(new RagOptions()),
             TimeProvider.System,
             NullLogger<ChatService>.Instance);

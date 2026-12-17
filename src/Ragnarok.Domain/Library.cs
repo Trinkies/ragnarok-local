@@ -14,6 +14,9 @@ public sealed class Library
 
     public DateTime CreatedAtUtc { get; init; } = DateTime.UtcNow;
 
+    /// <summary>Terms that mean the same in this library, see <see cref="Domain.Glossary"/>. Null: none.</summary>
+    public string? Glossary { get; set; }
+
     /// <summary>Trims and collapses whitespace. Returns null if the name is empty or too long.</summary>
     public static string? NormalizeName(string? name)
     {

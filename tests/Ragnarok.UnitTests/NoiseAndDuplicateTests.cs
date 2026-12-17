@@ -154,3 +154,32 @@ public sealed class DiversityTests
     private static SearchHit Hit(Guid document, int chunk) =>
         new(new ChunkPayload(document, "heft.pdf", 1, chunk, $"Text {chunk}", false), 0.6f);
 }
+
+public sealed class GlossaryTests
+{
+    [Fact]
+    public void Parse_AcceptsEqualsCommaAndSemicolon_IgnoresSingleTerms()
+    {
+        var groups = Ragnarok.Domain.Glossary.Parse("Rampart = Schutzwall\nCove, Buchten; Bucht\n\nKonflux\nconflux = Konflux");
+
+        Assert.Equal(3, groups.Count);
+        Assert.Equal(["Cove", "Buchten", "Bucht"], groups[1]);
+        Assert.Equal(["conflux", "Konflux"], groups[2]);
+    }
+
+    [Fact]
+    public void Expand_AddsTheOtherTermsOfNamedGroups_WholeWordsOnly()
+    {
+        var groups = Ragnarok.Domain.Glossary.Parse("Cove = Buchten\nConflux = Konflux\nRampart = Schutzwall");
+
+        var (query, matched) = GlossaryExpansion.Expand("Was ist mit cove und Conflux?", groups);
+        var (unchanged, none) = GlossaryExpansion.Expand("Was ist ein Covenant?", groups);
+        var (already, _) = GlossaryExpansion.Expand("Rampart oder Schutzwall?", groups);
+
+        Assert.Equal("Was ist mit cove und Conflux? (Buchten, Konflux)", query);
+        Assert.Equal(2, matched.Count);
+        Assert.Equal("Was ist ein Covenant?", unchanged);
+        Assert.Empty(none);
+        Assert.Equal("Rampart oder Schutzwall?", already);
+    }
+}

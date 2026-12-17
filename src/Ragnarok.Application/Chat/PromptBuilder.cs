@@ -34,8 +34,11 @@ public static class PromptBuilder
         """;
 
     /// <param name="priorities">Documents whose priority is not Normal; missing documents count as Normal.</param>
+    /// <param name="terms">Glossary groups the question named; the model learns that the sources may use another name.</param>
     public static string BuildSystemPrompt(
-        IReadOnlyList<SearchHit> hits, IReadOnlyDictionary<Guid, DocumentPriority>? priorities = null)
+        IReadOnlyList<SearchHit> hits,
+        IReadOnlyDictionary<Guid, DocumentPriority>? priorities = null,
+        IReadOnlyList<IReadOnlyList<string>>? terms = null)
     {
         priorities ??= new Dictionary<Guid, DocumentPriority>();
         var marks = hits.Select(h => Mark(priorities.GetValueOrDefault(h.Payload.DocumentId, DocumentPriority.Normal))).ToList();
@@ -46,6 +49,18 @@ public static class PromptBuilder
         {
             sb.AppendLine();
             sb.Append(PriorityRule);
+        }
+
+        if (terms is { Count: > 0 })
+        {
+            sb.AppendLine();
+            sb.AppendLine();
+            sb.AppendLine("## Terms");
+            sb.AppendLine("These names mean the same thing; the sources may use either of them:");
+            foreach (var group in terms)
+            {
+                sb.Append("- ").AppendLine(string.Join(" = ", group));
+            }
         }
 
         sb.AppendLine();

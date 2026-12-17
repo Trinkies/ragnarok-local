@@ -4,7 +4,8 @@ using Ragnarok.Domain;
 
 namespace Ragnarok.Application.Libraries;
 
-public sealed record LibraryDto(Guid Id, string Name, int DocumentCount);
+/// <param name="Glossary">Terms that mean the same, one group per line ("Rampart = Schutzwall"); null: none.</param>
+public sealed record LibraryDto(Guid Id, string Name, int DocumentCount, string? Glossary = null);
 
 public enum LibraryOutcome
 {
@@ -14,6 +15,8 @@ public enum LibraryOutcome
     Duplicate,
     NotFound,
     NotEmpty,
+    Updated,
+    TooLong,
 }
 
 public sealed record LibraryResult(LibraryOutcome Outcome, Guid? LibraryId, string Message);
@@ -34,7 +37,7 @@ public sealed class LibraryService(IAppDbContextFactory dbFactory, TimeProvider 
 
         // Sorted in memory: SQLite's default collation would put "Ärger" after "Zug".
         return libraries
-            .Select(l => new LibraryDto(l.Id, l.Name, counts.GetValueOrDefault(l.Id)))
+            .Select(l => new LibraryDto(l.Id, l.Name, counts.GetValueOrDefault(l.Id), l.Glossary))
             .OrderBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
     }
@@ -85,6 +88,30 @@ public sealed class LibraryService(IAppDbContextFactory dbFactory, TimeProvider 
         db.Libraries.Remove(library);
         await db.SaveChangesAsync(ct);
         return new LibraryResult(LibraryOutcome.Deleted, libraryId, $"Sammlung „{library.Name}“ gelöscht.");
+    }
+
+    /// <summary>
+    /// Replaces the glossary of a library. The search adds the other terms of a group to a question that
+    /// names one of them, so "Rampart" also finds "Schutzwall". Empty text removes the glossary.
+    /// </summary>
+    public async Task<LibraryResult> SetGlossaryAsync(Guid libraryId, string? glossary, CancellationToken ct)
+    {
+        var normalized = Glossary.Normalize(glossary);
+        if (normalized?.Length > Glossary.MaxLength)
+        {
+            return new LibraryResult(LibraryOutcome.TooLong, libraryId, $"Die Begriffe dürfen höchstens {Glossary.MaxLength} Zeichen lang sein.");
+        }
+
+        await using var db = await dbFactory.CreateAsync(ct);
+        var library = await db.Libraries.SingleOrDefaultAsync(l => l.Id == libraryId, ct);
+        if (library is null)
+        {
+            return new LibraryResult(LibraryOutcome.NotFound, null, "Diese Sammlung gibt es nicht.");
+        }
+
+        library.Glossary = normalized;
+        await db.SaveChangesAsync(ct);
+        return new LibraryResult(LibraryOutcome.Updated, libraryId, $"Begriffe für „{library.Name}“ gespeichert.");
     }
 
     public async Task<bool> ExistsAsync(Guid libraryId, CancellationToken ct)
