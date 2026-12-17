@@ -197,6 +197,36 @@ public sealed class ChatServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AskAsync_TellsTheModelWhenTheSourcesWerePublished()
+    {
+        Guid oldId, newId;
+        await using (var db = _db.Create())
+        {
+            var old = new Document { FileName = "regeln.pdf", StoragePath = "a", Sha256 = "a", PublishedOn = new DateOnly(2015, 3, 1) };
+            var errata = new Document { FileName = "errata.pdf", StoragePath = "b", Sha256 = "b", PublishedOn = new DateOnly(2022, 11, 1) };
+            db.Documents.AddRange(old, errata);
+            await db.SaveChangesAsync();
+            (oldId, newId) = (old.Id, errata.Id);
+        }
+
+        _vectors.Hits =
+        [
+            new SearchHit(new ChunkPayload(oldId, "regeln.pdf", 4, 0, "Ein Held darf 2 Felder ziehen.", IsOcr: false), 0.8f),
+            new SearchHit(new ChunkPayload(newId, "errata.pdf", 1, 0, "Korrektur: Ein Held darf 3 Felder ziehen.", IsOcr: false), 0.78f),
+        ];
+        var sessionId = await CreateSessionAsync();
+        var model = new FakeChatModel("3 Felder [2].");
+        var service = CreateService(model);
+
+        await CollectAsync(service.AskAsync(sessionId, "Wie weit zieht ein Held?", CancellationToken.None));
+
+        var system = model.LastPrompt![0].Content;
+        Assert.Contains("regeln.pdf, page 4 (published 2015-03)", system, StringComparison.Ordinal);
+        Assert.Contains("errata.pdf, page 1 (published 2022-11)", system, StringComparison.Ordinal);
+        Assert.Contains("follow the newer one", system, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task AskAsync_UnknownSession_Throws()
     {
         var service = CreateService(new FakeChatModel("x"));

@@ -25,6 +25,8 @@ public sealed record AssignLibraryRequest(Guid? LibraryId);
 /// <summary>Excluded, Supplementary, Normal or Authoritative.</summary>
 public sealed record SetPriorityRequest(DocumentPriority Priority);
 
+public sealed record SetPublishedOnRequest(DateOnly? PublishedOn);
+
 /// <summary>Helpful, NotHelpful, or null to remove the rating.</summary>
 public sealed record RateRequest(AnswerRating? Rating);
 
@@ -76,6 +78,8 @@ public static class ApiEndpoints
         documents.MapPut("/{id:guid}/priority", async (Guid id, SetPriorityRequest body, DocumentService service, CancellationToken ct) =>
                 await service.SetPriorityAsync(id, body.Priority, ct) ? Results.NoContent() : Results.NotFound())
             .WithSummary("Sets how answers weigh the document: Authoritative wins when sources disagree, Supplementary yields, Excluded is not searched.");
+        documents.MapPut("/{id:guid}/published", SetPublishedOnAsync)
+            .WithSummary("Sets when the document was published (yyyy-MM-dd, null: unknown). Among sources of equal standing the newer wins when they disagree.");
         documents.MapDelete("/{id:guid}", async (Guid id, DocumentService service, CancellationToken ct) =>
         {
             await service.DeleteAsync(id, ct);
@@ -176,6 +180,18 @@ public static class ApiEndpoints
             UploadOutcome.Duplicate => TypedResults.Conflict(result),
             _ => TypedResults.BadRequest(result),
         };
+    }
+
+    private static async Task<Results<NoContent, NotFound, BadRequest<string>>> SetPublishedOnAsync(
+        Guid id, SetPublishedOnRequest body, DocumentService service, TimeProvider clock, CancellationToken ct)
+    {
+        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        if (body.PublishedOn > today)
+        {
+            return TypedResults.BadRequest("The publication date lies in the future.");
+        }
+
+        return await service.SetPublishedOnAsync(id, body.PublishedOn, today, ct) ? TypedResults.NoContent() : TypedResults.NotFound();
     }
 
     private static async Task<Results<NoContent, NotFound>> AssignLibraryAsync(

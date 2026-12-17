@@ -22,6 +22,12 @@ public sealed class Document
     /// <summary>Weight of the document when sources disagree; excluded documents are not searched.</summary>
     public DocumentPriority Priority { get; set; } = DocumentPriority.Normal;
 
+    /// <summary>
+    /// When this edition was published. When sources of equal standing disagree, the newer one wins
+    /// (revised rules, errata, later expansions). Taken from the PDF metadata at ingestion if not set; null: unknown.
+    /// </summary>
+    public DateOnly? PublishedOn { get; set; }
+
     public int PageCount { get; set; }
 
     public int OcrPageCount { get; set; }
