@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Ragnarok.Application.Abstractions;
+using Ragnarok.Application.Chat;
 using Ragnarok.Infrastructure.Persistence;
 
 namespace Ragnarok.UnitTests;
@@ -130,9 +131,30 @@ internal sealed class FakeChatModel(params string[] tokens) : IChatModel
 {
     public IReadOnlyList<PromptMessage>? LastPrompt { get; private set; }
 
+    /// <summary>Prompts of follow-up rewrite calls; they do not change <see cref="LastPrompt"/>.</summary>
+    public List<IReadOnlyList<PromptMessage>> RewritePrompts { get; } = [];
+
+    /// <summary>Reply to a rewrite call; null echoes the follow-up question (search as before).</summary>
+    public string? RewriteReply { get; set; }
+
+    public bool FailRewrite { get; set; }
+
     public async IAsyncEnumerable<string> StreamAsync(
         IReadOnlyList<PromptMessage> messages, [EnumeratorCancellation] CancellationToken ct)
     {
+        if (messages[0].Content == QueryRewriter.Instructions)
+        {
+            RewritePrompts.Add(messages);
+            if (FailRewrite)
+            {
+                throw new HttpRequestException("model busy");
+            }
+
+            await Task.Yield();
+            yield return RewriteReply ?? messages[^1].Content.Split("Follow-up question: ")[^1];
+            yield break;
+        }
+
         LastPrompt = messages;
         foreach (var token in tokens)
         {

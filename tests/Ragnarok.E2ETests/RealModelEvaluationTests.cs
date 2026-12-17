@@ -20,12 +20,14 @@ public sealed class RealModelFactAttribute : FactAttribute
 
 /// <param name="ForbiddenSources">Documents on other topics that must not even be retrieved for this question.</param>
 /// <param name="ExpectedPage">If set, the cited source must also be this page (catches citing a table of contents).</param>
+/// <param name="PreviousQuestions">Asked first in the same conversation, so <paramref name="Question"/> is a follow-up; only its answer is rated.</param>
 public sealed record EvalCase(
     string Question,
     string? ExpectedSource,
     IReadOnlyList<string> AnswerContainsAny,
     IReadOnlyList<string>? ForbiddenSources = null,
-    int? ExpectedPage = null);
+    int? ExpectedPage = null,
+    IReadOnlyList<string>? PreviousQuestions = null);
 
 /// <param name="Sources">Cited sources shown under the answer.</param>
 /// <param name="Searched">Every chunk retrieval put into the prompt ("durchsucht").</param>
@@ -70,7 +72,7 @@ public sealed class RealModelEvaluationTests(BrowserFixture fixture, ITestOutput
         var page = await fixture.NewPageAsync(nameof(EvaluationSet_MeetsQualityThresholds));
         try
         {
-            await EnsureSamplesIngestedAsync(page, Manual, Scan, Garden, Rules, TwoColumnRules);
+            await EnsureSamplesIngestedAsync(page, Manual, Scan, Garden, Rules, TwoColumnRules, MissionStormCoast, MissionStarTower);
             foreach (var evalCase in cases)
             {
                 results.Add(await AskAndCollectAsync(page, evalCase));
@@ -98,13 +100,21 @@ public sealed class RealModelEvaluationTests(BrowserFixture fixture, ITestOutput
     private static async Task<EvalResult> AskAndCollectAsync(IPage page, EvalCase evalCase)
     {
         await OpenNewConversationAsync(page);
-        var started = DateTime.UtcNow;
-        await AskAsync(page, evalCase.Question);
 
         // Done when the stored answer has replaced the streaming bubble. Waiting for the send
         // button instead races: it is still visible before the server has rendered the busy state.
-        var answer = page.Locator("article.message.assistant[data-streaming=false]");
-        await Expect(answer).ToHaveCountAsync(1, new() { Timeout = (float)AnswerTimeout.TotalMilliseconds });
+        var answers = page.Locator("article.message.assistant[data-streaming=false]");
+        var previous = evalCase.PreviousQuestions ?? [];
+        for (var i = 0; i < previous.Count; i++)
+        {
+            await AskAsync(page, previous[i]);
+            await Expect(answers).ToHaveCountAsync(i + 1, new() { Timeout = (float)AnswerTimeout.TotalMilliseconds });
+        }
+
+        var started = DateTime.UtcNow;
+        await AskAsync(page, evalCase.Question);
+        await Expect(answers).ToHaveCountAsync(previous.Count + 1, new() { Timeout = (float)AnswerTimeout.TotalMilliseconds });
+        var answer = answers.Last;
         var text = (await answer.Locator(".text").TextContentAsync() ?? string.Empty).Trim();
         var sources = await answer.Locator(".source-title").AllTextContentsAsync();
         var searched = await answer.Locator(".searched-item").AllTextContentsAsync();

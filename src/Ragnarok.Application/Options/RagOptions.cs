@@ -13,7 +13,7 @@ public sealed class RagOptions
     /// part of the embedding fingerprint, so a change re-indexes all documents.
     /// </summary>
     public string IndexProfile() =>
-        $"sections-v{Ingestion.SectionSplitter.Version}/keywords-v{Ingestion.KeywordEncoder.Version}/toc-v{Ingestion.TableOfContents.Version}/columns-v{Ingestion.ColumnLayout.Version}/{ChunkSize}/{ChunkOverlap}/{MinChunkLength}";
+        $"sections-v{Ingestion.SectionSplitter.Version}/keywords-v{Ingestion.KeywordEncoder.Version}/toc-v{Ingestion.TableOfContents.Version}/columns-v{Ingestion.ColumnLayout.Version}/noise-v{Ingestion.PageNoise.Version}/{ChunkSize}/{ChunkOverlap}/{MinChunkLength}";
 
     /// <summary>Characters repeated between neighbouring chunks so sentences at the border are not lost.</summary>
     public int ChunkOverlap { get; set; } = 150;
@@ -24,7 +24,14 @@ public sealed class RagOptions
     /// <summary>A page with less embedded text than this is treated as scanned and sent to OCR.</summary>
     public int OcrMinCharsPerPage { get; set; } = 40;
 
-    public int TopK { get; set; } = 6;
+    /// <summary>How many chunks go into the prompt at most (the context budget may take fewer).</summary>
+    public int TopK { get; set; } = 8;
+
+    /// <summary>
+    /// Most chunks from one document while other documents have relevant ones (0 = no limit). Keeps one long
+    /// document from taking every slot of an overview question in a library of many booklets.
+    /// </summary>
+    public int MaxHitsPerDocument { get; set; } = 4;
 
     /// <summary>Cosine similarity below which a hit is ignored.</summary>
     public float MinScore { get; set; } = 0.35f;
@@ -43,4 +50,13 @@ public sealed class RagOptions
 
     /// <summary>How many previous messages of the conversation are sent to the model.</summary>
     public int HistoryMessages { get; set; } = 10;
+
+    /// <summary>
+    /// How many of the newest answers stay in the history sent to the model (all questions stay; -1 = all answers).
+    /// Older answers are left out so a wrong answer is not repeated.
+    /// </summary>
+    public int HistoryAnswers { get; set; } = 1;
+
+    /// <summary>Rewrite follow-up questions into standalone search queries with the chat model (one extra, short call).</summary>
+    public bool RewriteFollowUps { get; set; } = true;
 }

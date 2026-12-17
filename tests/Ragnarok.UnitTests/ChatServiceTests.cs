@@ -122,6 +122,81 @@ public sealed class ChatServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AskAsync_FollowUp_SearchesWithRewrittenQuery_ButAnswersTheOriginalQuestion()
+    {
+        // Real case: "Was ist mit Cove und Conflux?" after "Welche Fraktionen gibt es?" found nothing about factions.
+        _vectors.Hits = [Hit("Fraktionen der Erweiterungen", page: 70, score: 0.7f)];
+        var sessionId = await CreateSessionAsync();
+        var model = new FakeChatModel("ok");
+        var service = CreateService(model);
+
+        await CollectAsync(service.AskAsync(sessionId, "Welche Fraktionen gibt es?", CancellationToken.None));
+        Assert.Empty(model.RewritePrompts); // first question: nothing to resolve, no extra model call
+
+        model.RewriteReply = "Suchanfrage: „Welche Fraktionen gibt es in Cove und Conflux?“\nErklärung: …";
+        await CollectAsync(service.AskAsync(sessionId, "Was ist mit Cove und Conflux?", CancellationToken.None));
+
+        Assert.Equal("Welche Fraktionen gibt es in Cove und Conflux?", _embeddings.Inputs[^1]);
+        Assert.Equal("Was ist mit Cove und Conflux?", model.LastPrompt![^1].Content);
+        var rewriteInput = Assert.Single(model.RewritePrompts)[^1].Content;
+        Assert.Contains("- Welche Fraktionen gibt es?", rewriteInput, StringComparison.Ordinal);
+        Assert.DoesNotContain("ok", rewriteInput, StringComparison.Ordinal); // previous answers are not passed on
+    }
+
+    [Fact]
+    public async Task AskAsync_RewriteFails_SearchesWithTheQuestionItself()
+    {
+        _vectors.Hits = [Hit("Text", page: 1, score: 0.7f)];
+        var sessionId = await CreateSessionAsync();
+        var model = new FakeChatModel("ok") { FailRewrite = true };
+        var service = CreateService(model);
+
+        await CollectAsync(service.AskAsync(sessionId, "Erste Frage", CancellationToken.None));
+        var events = await CollectAsync(service.AskAsync(sessionId, "Und danach?", CancellationToken.None));
+
+        Assert.Equal("Und danach?", _embeddings.Inputs[^1]);
+        Assert.IsType<AnswerCompleted>(events[^1]);
+    }
+
+    [Fact]
+    public async Task AskAsync_OldAnswersLeaveTheHistory_QuestionsStay()
+    {
+        // Real case: "there are four factions" was repeated in later answers although new sources listed more.
+        _vectors.Hits = [Hit("Text", page: 1, score: 0.7f)];
+        var sessionId = await CreateSessionAsync();
+        var model = new FakeChatModel("ok");
+        var service = CreateService(model);
+
+        foreach (var question in new[] { "Frage 1", "Frage 2", "Frage 3" })
+        {
+            await CollectAsync(service.AskAsync(sessionId, question, CancellationToken.None));
+        }
+
+        Assert.Equal(
+            new[] { "user:Frage 1", "user:Frage 2", "assistant:ok", "user:Frage 3" },
+            model.LastPrompt!.Skip(1).Select(m => $"{m.Role}:{m.Content}"));
+    }
+
+    [Fact]
+    public async Task AskAsync_OneDocumentDoesNotTakeEverySlot()
+    {
+        var guide = Guid.NewGuid();
+        var rulebook = new ChunkPayload(Guid.NewGuid(), "regelheft.pdf", 8, 0, "Spielaufbau laut Regelheft", IsOcr: false);
+        _vectors.Hits = Enumerable.Range(0, 10)
+            .Select(i => new SearchHit(new ChunkPayload(guide, "fanheft.pdf", i + 1, i, $"Aufbau Schritt {i} mit eigenem Text {i}", IsOcr: false), 0.6f - (i * 0.001f)))
+            .Append(new SearchHit(rulebook, 0.58f))
+            .ToList();
+        var sessionId = await CreateSessionAsync();
+        var service = CreateService(new FakeChatModel("ok"));
+
+        var events = await CollectAsync(service.AskAsync(sessionId, "Wie wird das Spiel aufgebaut?", CancellationToken.None));
+
+        var sources = Assert.IsType<SourcesFound>(events[0]).Sources;
+        Assert.Equal(new RagOptions().TopK, sources.Count);
+        Assert.Contains(sources, s => s.FileName == "regelheft.pdf"); // 11th of 11 by score, without the limit it would be cut
+    }
+
+    [Fact]
     public async Task AskAsync_UnknownSession_Throws()
     {
         var service = CreateService(new FakeChatModel("x"));

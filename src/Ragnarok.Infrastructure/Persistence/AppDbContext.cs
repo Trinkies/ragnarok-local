@@ -35,6 +35,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             e.HasKey(l => l.Id);
             e.Property(l => l.Name).HasMaxLength(Library.MaxNameLength).IsRequired();
+            e.Property(l => l.Glossary).HasMaxLength(Glossary.MaxLength);
             e.HasIndex(l => l.Name).IsUnique();
         });
 

@@ -29,6 +29,34 @@ public static class ContextBudget
         return selected;
     }
 
+    /// <summary>
+    /// Keeps all questions but only the newest <paramref name="keepAnswers"/> answers. An old answer that was
+    /// wrong ("there are four factions") is otherwise repeated by small models even when the new sources
+    /// say otherwise, and its source numbers refer to sources of an earlier turn. Negative keeps all.
+    /// </summary>
+    public static IReadOnlyList<PromptMessage> WithoutOldAnswers(IReadOnlyList<PromptMessage> history, int keepAnswers)
+    {
+        if (keepAnswers < 0)
+        {
+            return history;
+        }
+
+        var answers = history.Count(m => m.Role == "assistant");
+        var skip = answers - keepAnswers;
+        var result = new List<PromptMessage>(history.Count);
+        foreach (var message in history)
+        {
+            if (message.Role == "assistant" && skip-- > 0)
+            {
+                continue;
+            }
+
+            result.Add(message);
+        }
+
+        return result;
+    }
+
     /// <summary>Returns the newest messages that fit into the remaining budget, oldest first.</summary>
     public static IReadOnlyList<PromptMessage> SelectHistory(
         IReadOnlyList<PromptMessage> history, int maxMessages, int maxChars)

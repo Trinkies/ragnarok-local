@@ -51,9 +51,10 @@ public sealed class ChatService(
         ArgumentException.ThrowIfNullOrWhiteSpace(question);
         question = question.Trim();
 
-        var (history, scope, mode, priorities) = await SaveQuestionAndLoadHistoryAsync(sessionId, question, ct);
+        var (history, scope, mode, priorities, glossary) = await SaveQuestionAndLoadHistoryAsync(sessionId, question, ct);
 
-        var hits = await RetrieveAsync(question, scope, mode, ct);
+        var (searchQuery, terms) = GlossaryExpansion.Expand(await SearchQueryAsync(history, question, ct), Glossary.Parse(glossary));
+        var hits = await RetrieveAsync(searchQuery, scope, mode, ct);
         var contextHits = ContextBudget.SelectHits(hits, _options.MaxContextChars * 2 / 3);
         var sources = contextHits
             .Select((h, i) => new SourceRef(
@@ -63,9 +64,9 @@ public sealed class ChatService(
 
         var usedChars = contextHits.Sum(h => h.Payload.Text.Length);
         var trimmedHistory = ContextBudget.SelectHistory(
-            history, _options.HistoryMessages, Math.Max(0, _options.MaxContextChars - usedChars));
+            ContextBudget.WithoutOldAnswers(history, _options.HistoryAnswers), _options.HistoryMessages, Math.Max(0, _options.MaxContextChars - usedChars));
 
-        var messages = new List<PromptMessage> { PromptMessage.System(PromptBuilder.BuildSystemPrompt(contextHits, priorities)) };
+        var messages = new List<PromptMessage> { PromptMessage.System(PromptBuilder.BuildSystemPrompt(contextHits, priorities, terms)) };
         messages.AddRange(trimmedHistory);
         messages.Add(PromptMessage.User(question));
 
@@ -84,6 +85,43 @@ public sealed class ChatService(
         yield return new AnswerCompleted(messageId, attributed);
     }
 
+    /// <summary>
+    /// The text the search runs with: a follow-up question rewritten into a standalone query, see
+    /// <see cref="QueryRewriter"/>. Falls back to the question itself when rewriting is off or fails.
+    /// </summary>
+    private async Task<string> SearchQueryAsync(IReadOnlyList<PromptMessage> history, string question, CancellationToken ct)
+    {
+        if (!_options.RewriteFollowUps)
+        {
+            return question;
+        }
+
+        var previous = history.Where(m => m.Role == "user").Select(m => m.Content).ToList();
+        var prompt = QueryRewriter.BuildPrompt(previous, question);
+        if (prompt is null)
+        {
+            return question;
+        }
+
+        try
+        {
+            var reply = new StringBuilder();
+            await foreach (var token in chatModel.StreamAsync(prompt, ct))
+            {
+                reply.Append(token);
+            }
+
+            var query = QueryRewriter.ParseReply(reply.ToString(), question);
+            logger.LogInformation("Follow-up question {Question} searched as {Query}", question, query);
+            return query;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Rewriting the follow-up question failed, searching with the question itself");
+            return question;
+        }
+    }
+
     /// <param name="scope">Documents of the conversation's library; null searches all documents.</param>
     /// <param name="mode">Hybrid (default), semantic only or keyword only, chosen per conversation.</param>
     private async Task<IReadOnlyList<SearchHit>> RetrieveAsync(
@@ -97,7 +135,7 @@ public sealed class ChatService(
         if (mode == SearchMode.Keyword)
         {
             // No topic cut-off here: keyword scores have no common scale. The user chose exact terms.
-            return (await KeywordSearchAsync(question, scope, ct)).Take(_options.TopK).ToList();
+            return Diverse(NearDuplicates.Remove(await KeywordSearchAsync(question, scope, ct)));
         }
 
         IReadOnlyList<SearchHit> semantic;
@@ -105,8 +143,8 @@ public sealed class ChatService(
         {
             var vector = await embeddings.EmbedAsync(question, EmbeddingKind.Query, ct);
 
-            // More candidates than needed: the relative cut-off and the fusion pick the final ones.
-            semantic = await vectorStore.SearchAsync(vector, _options.TopK * 2, _options.MinScore, scope, ct);
+            // Repeated boilerplate from a series of booklets would take several of the few slots.
+            semantic = NearDuplicates.Remove(await vectorStore.SearchAsync(vector, Candidates, _options.MinScore, scope, ct));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -118,12 +156,21 @@ public sealed class ChatService(
 
         if (mode == SearchMode.Semantic || semantic.Count == 0)
         {
-            return RelevanceFilter.Apply(semantic, _options.MaxScoreGap).Take(_options.TopK).ToList();
+            return Diverse(RelevanceFilter.Apply(semantic, _options.MaxScoreGap));
         }
 
         var keyword = await KeywordSearchAsync(question, scope, ct);
-        return HybridRanker.Fuse(semantic, keyword, _options.MaxScoreGap, _options.KeywordRescue, _options.TopK);
+        return Diverse(HybridRanker.Fuse(semantic, keyword, _options.MaxScoreGap, _options.KeywordRescue, Candidates));
     }
+
+    /// <summary>
+    /// More candidates than slots: the relative cut-off, the fusion, the duplicate filter and the
+    /// per-document limit pick the final ones, so each needs room to choose from.
+    /// </summary>
+    private int Candidates => _options.TopK * 3;
+
+    private IReadOnlyList<SearchHit> Diverse(IReadOnlyList<SearchHit> hits) =>
+        Diversity.LimitPerDocument(hits, _options.MaxHitsPerDocument, _options.TopK);
 
     /// <summary>The keyword half is optional: if it fails, the semantic hits alone are used.</summary>
     private async Task<IReadOnlyList<SearchHit>> KeywordSearchAsync(string question, IReadOnlyCollection<Guid>? scope, CancellationToken ct)
@@ -136,7 +183,7 @@ public sealed class ChatService(
 
         try
         {
-            return await vectorStore.SearchKeywordsAsync(query, _options.TopK * 2, scope, ct);
+            return await vectorStore.SearchKeywordsAsync(query, Candidates, scope, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -145,7 +192,7 @@ public sealed class ChatService(
         }
     }
 
-    private async Task<(IReadOnlyList<PromptMessage> History, IReadOnlyCollection<Guid>? Scope, SearchMode Mode, IReadOnlyDictionary<Guid, DocumentPriority> Priorities)> SaveQuestionAndLoadHistoryAsync(
+    private async Task<(IReadOnlyList<PromptMessage> History, IReadOnlyCollection<Guid>? Scope, SearchMode Mode, IReadOnlyDictionary<Guid, DocumentPriority> Priorities, string? Glossary)> SaveQuestionAndLoadHistoryAsync(
         Guid sessionId, string question, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateAsync(ct);
@@ -199,7 +246,10 @@ public sealed class ChatService(
         var prompt = history
             .Select(m => m.Role == ChatRole.User ? PromptMessage.User(m.Content) : PromptMessage.Assistant(m.Content))
             .ToList();
-        return (prompt, scope, session.SearchMode, priorities);
+        var glossary = libraryId is null
+            ? null
+            : await db.Libraries.AsNoTracking().Where(l => l.Id == libraryId).Select(l => l.Glossary).SingleOrDefaultAsync(ct);
+        return (prompt, scope, session.SearchMode, priorities, glossary);
     }
 
     private async Task<Guid> SaveAnswerAsync(Guid sessionId, string answer, IReadOnlyList<SourceRef> sources)

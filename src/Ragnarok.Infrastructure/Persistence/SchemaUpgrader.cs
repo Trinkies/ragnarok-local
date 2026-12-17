@@ -19,6 +19,12 @@ public static class SchemaUpgrader
                 db,
                 """ALTER TABLE "Documents" ADD COLUMN IF NOT EXISTS "Priority" character varying(16) NOT NULL DEFAULT 'Normal';""",
                 ct);
+
+            // Version 6: glossary per library.
+            await ExecuteAsync(
+                db,
+                """ALTER TABLE "Libraries" ADD COLUMN IF NOT EXISTS "Glossary" character varying(4000) NULL;""",
+                ct);
             return;
         }
 
@@ -51,6 +57,9 @@ public static class SchemaUpgrader
 
         // Version 5: priority per document.
         await AddColumnAsync(db, "Documents", "Priority", "TEXT NOT NULL DEFAULT 'Normal'", ct);
+
+        // Version 6: glossary per library.
+        await AddColumnAsync(db, "Libraries", "Glossary", "TEXT NULL", ct);
     }
 
     private static async Task AddLibraryColumnAsync(AppDbContext db, string table, CancellationToken ct)

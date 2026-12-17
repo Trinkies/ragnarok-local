@@ -15,6 +15,8 @@ namespace Ragnarok.Web.Api;
 
 public sealed record CreateLibraryRequest(string Name);
 
+public sealed record SetGlossaryRequest(string? Glossary);
+
 /// <summary>Starts a conversation. SearchMode: Hybrid (default), Semantic or Keyword.</summary>
 public sealed record CreateConversationRequest(Guid? LibraryId, SearchMode? SearchMode = null);
 
@@ -59,6 +61,8 @@ public static class ApiEndpoints
             .WithSummary("Lists libraries with their number of documents.");
         libraries.MapPost("/", CreateLibraryAsync).WithSummary("Creates a library.");
         libraries.MapDelete("/{id:guid}", DeleteLibraryAsync).WithSummary("Deletes an empty library.");
+        libraries.MapPut("/{id:guid}/glossary", SetGlossaryAsync)
+            .WithSummary("Sets terms that mean the same in this library, one group per line (\"Rampart = Schutzwall\"); empty removes them.");
 
         var documents = api.MapGroup("/documents").WithTags("Documents");
         documents.MapGet("/", (DocumentService service, Guid? libraryId, CancellationToken ct) => service.ListAsync(libraryId, ct))
@@ -127,6 +131,18 @@ public static class ApiEndpoints
             LibraryOutcome.Created => TypedResults.Created(
                 $"/api/libraries/{result.LibraryId}", new LibraryDto(result.LibraryId!.Value, Library.NormalizeName(request.Name)!, 0)),
             LibraryOutcome.Duplicate => TypedResults.Conflict(result.Message),
+            _ => TypedResults.BadRequest(result.Message),
+        };
+    }
+
+    private static async Task<Results<NoContent, NotFound<string>, BadRequest<string>>> SetGlossaryAsync(
+        Guid id, SetGlossaryRequest body, LibraryService service, CancellationToken ct)
+    {
+        var result = await service.SetGlossaryAsync(id, body.Glossary, ct);
+        return result.Outcome switch
+        {
+            LibraryOutcome.Updated => TypedResults.NoContent(),
+            LibraryOutcome.NotFound => TypedResults.NotFound(result.Message),
             _ => TypedResults.BadRequest(result.Message),
         };
     }
