@@ -73,4 +73,30 @@ public sealed class TableOfContentsTests
         Assert.True(TableOfContents.IsContentsPage(contents, nonEmptyLines: 6));
         Assert.False(TableOfContents.IsContentsPage(contents, nonEmptyLines: 20)); // entries are only a small part of the page
     }
+
+    [Fact]
+    public void RemoveEntries_TwoColumnsOfEntriesOnTheSameLines_IsAContentsPage()
+    {
+        // Real case (shape only, titles made up): the left and the right column share their lines, so no line was a
+        // single entry; the page stayed in the index and its heading "INHALTSVERZEICHNIS" was carried to the next page.
+        const string page = """
+                                     INHALTSVERZEICHNIS
+
+            Einleitung ..................... 5        Solo-Regeln ................... 48
+                                                         Gegner im Solospiel ........ 48
+            Material ....................... 6        Handel ........................ 52
+            Szenarien ..................... 10
+               Siegbedingungen ............ 11        Kampagne ...................... 53
+            Spielaufbau ................... 12        Erweiterungen mit neuen
+            Rundenablauf .................. 15           Völkern .................... 70
+            Platzieren und Entdecken von Orts-           Städte ................... 76
+                  markern ................. 35           Minen .................... 76
+            """;
+
+        var cleaned = TableOfContents.RemoveEntries(page);
+
+        Assert.DoesNotContain("INHALTSVERZEICHNIS", cleaned, StringComparison.Ordinal);
+        Assert.DoesNotContain("Rundenablauf", cleaned, StringComparison.Ordinal);
+        Assert.DoesNotContain("Städte", cleaned, StringComparison.Ordinal);
+    }
 }

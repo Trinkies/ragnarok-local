@@ -40,6 +40,21 @@ public sealed class PageNoiseTests
     public void Clean_TurnsIconFontPlaceholdersIntoSymbols(string line, string expected) =>
         Assert.Equal(expected, PageNoise.Clean(line));
 
+    [Theory]
+    [InlineData("Einheiten unter dem Kom-\nmando von Kapitänen.", "Einheiten unter dem Kommando\nvon Kapitänen.")]
+    [InlineData("Fraktion: Naturverbunde-\nne Einheiten unter der", "Fraktion: Naturverbundene\nEinheiten unter der")]
+    [InlineData("die Expertenef-\nfekte", "die Experteneffekte\n")]
+    public void Clean_JoinsWordsHyphenatedAtTheLineBreak(string text, string expected) =>
+        Assert.Equal(expected, PageNoise.Clean(text));
+
+    [Theory]
+    [InlineData("Ein-\nund Ausgang")]                       // the hyphen stands for "-gang"
+    [InlineData("Enthält die Inferno-\nFraktion: Dämonen")] // upper case: maybe a compound, maybe another block
+    [InlineData("Der Kraftfeld-\nein Zauber")]              // a word of its own, from the next text block
+    [InlineData("Bau-, Bevölkerungs- oder\nZauberbuchmarker")]
+    [InlineData("Seite 3 -\nweiter")]
+    public void Clean_KeepsOtherHyphensAtTheLineEnd(string text) => Assert.Equal(text, PageNoise.Clean(text));
+
     [Fact]
     public void IndexProfile_ContainsNoiseVersion() =>
         Assert.Contains($"noise-v{PageNoise.Version}", new Ragnarok.Application.Options.RagOptions().IndexProfile(), StringComparison.Ordinal);

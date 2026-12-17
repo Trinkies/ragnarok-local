@@ -18,6 +18,7 @@ public sealed class SectionSplitterTests
     [Theory]
     [InlineData("")]
     [InlineData("14.03.2026 Entkalkt, Dichtung getauscht")]
+    [InlineData("29. November 2026")]
     [InlineData("2 Personen und ein Akkuschrauber genügen.")]
     [InlineData("2 Personen und ein Akkuschrauber")]
     [InlineData("Die Garantie beträgt 10 Jahre auf das Holz.")]

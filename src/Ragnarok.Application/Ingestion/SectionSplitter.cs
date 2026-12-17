@@ -14,7 +14,7 @@ public sealed record Section(string? Heading, string Text);
 public static partial class SectionSplitter
 {
     /// <summary>Part of the embedding fingerprint: bump when chunk boundaries or headers change, so documents are re-indexed.</summary>
-    public const int Version = 3;
+    public const int Version = 4;
 
     private const int MaxHeadingLength = 90;
     private const int MaxHeadingWords = 8;
@@ -138,7 +138,7 @@ public static partial class SectionSplitter
 
         if (NumberedHeading().IsMatch(line))
         {
-            return true;
+            return !WrittenDate().IsMatch(line);
         }
 
         var letters = line.Count(char.IsLetter);
@@ -168,4 +168,8 @@ public static partial class SectionSplitter
     // The match ends with the first letter of the text, so its length minus one is the width of the number.
     [GeneratedRegex(@"^(\d{1,2}\.|\d{1,2}(\.\d{1,2})+\.?)\s+\p{L}")]
     private static partial Regex NumberedHeading();
+
+    // "29. November 2026", "1. März 2025": a date with the month written out, e.g. on a title page.
+    [GeneratedRegex(@"^\d{1,2}\.\s+\p{L}+\s+\d{4}$")]
+    private static partial Regex WrittenDate();
 }
