@@ -97,7 +97,7 @@ public sealed class ChatService(
         if (mode == SearchMode.Keyword)
         {
             // No topic cut-off here: keyword scores have no common scale. The user chose exact terms.
-            return (await KeywordSearchAsync(question, scope, ct)).Take(_options.TopK).ToList();
+            return NearDuplicates.Remove(await KeywordSearchAsync(question, scope, ct)).Take(_options.TopK).ToList();
         }
 
         IReadOnlyList<SearchHit> semantic;
@@ -106,7 +106,8 @@ public sealed class ChatService(
             var vector = await embeddings.EmbedAsync(question, EmbeddingKind.Query, ct);
 
             // More candidates than needed: the relative cut-off and the fusion pick the final ones.
-            semantic = await vectorStore.SearchAsync(vector, _options.TopK * 2, _options.MinScore, scope, ct);
+            // Repeated boilerplate from a series of booklets would take several of the few slots.
+            semantic = NearDuplicates.Remove(await vectorStore.SearchAsync(vector, _options.TopK * 2, _options.MinScore, scope, ct));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

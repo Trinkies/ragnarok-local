@@ -1,0 +1,93 @@
+using Ragnarok.Application.Abstractions;
+using Ragnarok.Application.Chat;
+using Ragnarok.Application.Ingestion;
+
+namespace Ragnarok.UnitTests;
+
+public sealed class PageNoiseTests
+{
+    [Fact]
+    public void Clean_RemovesDotLeadersInsideLinesAndLinesOfOnlyLeaders()
+    {
+        // Real case: a contents page in two columns that the contents filter does not recognise,
+        // and a form page with blank lines to fill in.
+        const string page = """
+            2. Konfliktmodus .................................... 4
+            Abhandeln besonderer Ereignisse…………… 19
+            • ............................................. Fraktion(en)
+            • ..................................................
+            ......................................... 12
+            """;
+
+        var lines = PageNoise.Clean(page).Split('\n');
+
+        Assert.Equal(["2. Konfliktmodus 4", "Abhandeln besonderer Ereignisse 19", "• Fraktion(en)"], lines);
+    }
+
+    [Theory]
+    [InlineData("Er zögerte ... und ging.")]
+    [InlineData("Das war's…")]
+    [InlineData("Wenn a > b, gewinnt der Angreifer.")]
+    [InlineData("Stärke>5 zählt doppelt")]
+    [InlineData("Version 2.1.3 ist aktuell.")]
+    public void Clean_LeavesOrdinaryTextAlone(string line) => Assert.Equal(line, PageNoise.Clean(line));
+
+    [Theory]
+    [InlineData("Erhalte 10 Gold> 3 BuildMat> 1 Valuable>", "Erhalte 10 [Gold] 3 [BuildMat] 1 [Valuable]")]
+    [InlineData("„Luftwesen beschwören“ mit <SpellPower> 2.", "„Luftwesen beschwören“ mit [SpellPower] 2.")]
+    [InlineData("2 UnitBronze> -Einheiten", "2 [UnitBronze] -Einheiten")]
+    [InlineData("Werft jeweils 2 <ReDie>.", "Werft jeweils 2 [ReDie].")]
+    public void Clean_TurnsIconFontPlaceholdersIntoSymbols(string line, string expected) =>
+        Assert.Equal(expected, PageNoise.Clean(line));
+
+    [Fact]
+    public void IndexProfile_ContainsNoiseVersion() =>
+        Assert.Contains($"noise-v{PageNoise.Version}", new Ragnarok.Application.Options.RagOptions().IndexProfile(), StringComparison.Ordinal);
+}
+
+public sealed class NearDuplicatesTests
+{
+    private const string Boilerplate =
+        "Dieser Modus erfordert mindestens eine Erweiterung und 4 Fraktionen, um jeweils eine Allianz von 2 Fraktionen gegen die anderen 2 Fraktionen zu bilden.";
+
+    [Fact]
+    public void Remove_KeepsOnlyTheBestOfTheSameSentenceFromSeveralBooklets()
+    {
+        // Real case: four of six context slots held this sentence from four mission books.
+        var hits = new[]
+        {
+            Hit("FESTUNG › ALLIANZMODUS\n" + Boilerplate, 0.62f),
+            Hit("KONFLUX › ALLIANZMODUS\n" + Boilerplate, 0.62f),
+            Hit("ANLEITUNG › ERWEITERUNGEN\nDie Erweiterungen bringen neue Fraktionen: Inferno, Schutzwall, Buchten und Konflux.", 0.61f),
+            Hit("BURG › ALLIANZMODUS\n" + Boilerplate.Replace("2 Fraktionen zu bilden", "2 Fraktionen zu bilden (siehe S. 4)", StringComparison.Ordinal), 0.60f),
+        };
+
+        var kept = NearDuplicates.Remove(hits);
+
+        Assert.Equal(2, kept.Count);
+        Assert.StartsWith("FESTUNG", kept[0].Payload.Text, StringComparison.Ordinal);
+        Assert.StartsWith("ANLEITUNG", kept[1].Payload.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Remove_KeepsSimilarButDifferentRules()
+    {
+        var hits = new[]
+        {
+            Hit("A › STARTRESSOURCEN\nJede Fraktion erhält 10 Gold, 3 Baumaterial und 1 Wertgegenstand.", 0.6f),
+            Hit("B › STARTRESSOURCEN\nJede Fraktion erhält 15 Gold, 2 Baumaterial und 2 Wertgegenstände, dazu eine Zauberkarte.", 0.6f),
+        };
+
+        Assert.Equal(2, NearDuplicates.Remove(hits).Count);
+    }
+
+    [Fact]
+    public void Body_IgnoresTheContextHeaderOnly()
+    {
+        Assert.Equal("Text", NearDuplicates.Body("Titel › Kapitel\nText"));
+        Assert.Equal("Erste Zeile\nText", NearDuplicates.Body("Erste Zeile\nText"));
+    }
+
+    private static SearchHit Hit(string text, float score) =>
+        new(new ChunkPayload(Guid.NewGuid(), "heft.pdf", 1, 0, text, false), score);
+}
