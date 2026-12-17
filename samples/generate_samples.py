@@ -8,6 +8,8 @@
 - gartenhaus-fjordblick.pdf     text PDF on an unrelated topic -> tests that answers stay on topic
 - fjordhaven-rules.pdf          English board game rulebook with a table of contents -> German questions
                                 about an English source, and a contents page full of keywords
+- kronenfeld-regeln.pdf         German rulebook set in two columns, like most printed rulebooks -> text of the
+                                left and right column must not be mixed line by line
 
     python samples/generate_samples.py fjordhaven-rules.pdf    # build only one file
 """
@@ -23,7 +25,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.pdfgen import canvas
-from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table
+from reportlab.platypus import BaseDocTemplate, Frame, PageBreak, PageTemplate, Paragraph, SimpleDocTemplate, Spacer, Table
 
 HERE = Path(__file__).parent
 
@@ -280,11 +282,75 @@ def build_rules(path: Path) -> None:
     SimpleDocTemplate(str(path), pagesize=A4, title=RULES_TITLE, author="ragnarok-local demo").build(story)
 
 
+KRONENFELD_TITLE = "Kronenfeld – Spielregel"
+
+KRONENFELD_CONTENTS = [("Spielmaterial", 2), ("Spielaufbau", 2), ("Fraktionen", 3), ("Spielablauf", 3), ("Spielende", 4)]
+
+# Every faction sits in its own paragraph; the list is only complete if both columns are read in order.
+KRONENFELD = [
+    ("Spielmaterial", [
+        "Kronenfeld ist ein erfundenes Strategiespiel für 2 bis 4 Personen. In der Schachtel befinden sich 1 Spielplan, "
+        "60 Ressourcenkarten, 24 Burgplättchen, 4 Fraktionstableaus und 1 Startspielermarker aus Holz.",
+        "Prüft vor der ersten Partie, ob alle Teile vorhanden sind. Fehlende Teile können beim Verlag nachbestellt werden.",
+    ]),
+    ("Spielaufbau", [
+        "Legt den Spielplan in die Tischmitte. Mischt die Ressourcenkarten und legt sie als verdeckten Stapel neben den Spielplan.",
+        "Jede Person wählt eine Fraktion, nimmt sich das passende Fraktionstableau und erhält 3 Ressourcenkarten auf die Hand.",
+        "Wer zuletzt eine Burg besucht hat, erhält den Startspielermarker. Bei Gleichstand beginnt die jüngste Person.",
+    ]),
+    ("Fraktionen", [
+        "Im Grundspiel gibt es vier Fraktionen. Erweiterungen fügen zwei weitere hinzu, insgesamt also sechs.",
+        "Die Silbermark: ein Königreich der Händler, das Ressourcen günstiger tauscht.",
+        "Der Moorbund: Kräutersammler aus den Sümpfen, die verdeckte Karten ansehen dürfen.",
+        "Die Glutwacht: Schmiede aus dem Vulkangebirge, die Burgen schneller bauen.",
+        "Die Nebelkrone: Seher aus dem Norden, die einmal pro Runde neu würfeln.",
+        "Erweiterung Sturmküste: Die Salzfahrer, Seeleute, die über Wasserfelder ziehen.",
+        "Erweiterung Sternenturm: Der Lichtorden, Gelehrte, die zusätzliche Siegpunkte für Bibliotheken erhalten.",
+    ]),
+    ("Spielablauf", [
+        "Gespielt wird im Uhrzeigersinn. In deinem Zug ziehst du zuerst 1 Ressourcenkarte und führst dann genau 2 Aktionen aus.",
+        "Mögliche Aktionen sind: eine Burg bauen, ein Feld weiterziehen oder 2 Karten mit dem Vorrat tauschen.",
+        "Eine Burg kostet 1 Stein, 1 Holz und 1 Gold. Jede Burg ist am Spielende 3 Siegpunkte wert.",
+    ]),
+    ("Spielende", [
+        "Das Spiel endet, sobald eine Person ihre fünfte Burg gebaut hat. Die laufende Runde wird noch zu Ende gespielt.",
+        "Es gewinnt, wer die meisten Siegpunkte hat. Bei Gleichstand gewinnt, wer mehr Ressourcenkarten übrig hat.",
+    ]),
+]
+
+
+def build_kronenfeld(path: Path) -> None:
+    styles = getSampleStyleSheet()
+    width, height = A4
+    margin, gutter = 2 * cm, 1 * cm
+    column = (width - 2 * margin - gutter) / 2
+    frames = [Frame(margin, margin, column, height - 2 * margin, id="left"),
+              Frame(margin + column + gutter, margin, column, height - 2 * margin, id="right")]
+    doc = BaseDocTemplate(str(path), pagesize=A4, title=KRONENFELD_TITLE, author="ragnarok-local demo",
+                          pageTemplates=[PageTemplate(id="two-columns", frames=frames)])
+    story = [Paragraph(KRONENFELD_TITLE, styles["Title"]),
+             Paragraph("Erfundenes Beispiel für ragnarok-local. Alle Regeln sind ausgedacht.", styles["Italic"]),
+             Spacer(1, 0.5 * cm), Paragraph("Inhalt", styles["Heading2"])]
+    for entry, page in KRONENFELD_CONTENTS:
+        story.append(Paragraph(f"{entry} {'.' * (40 - len(entry))} {page}", styles["BodyText"]))
+    story += [Spacer(1, 0.5 * cm), Paragraph("Willkommen", styles["Heading2"]),
+              Paragraph("Kronenfeld erzählt von sechs Völkern, die um ein fruchtbares Tal streiten. Jede Partie dauert "
+                        "etwa 45 Minuten. Diese Regel erklärt zuerst das Material, dann den Aufbau, die Fraktionen, "
+                        "den Ablauf eines Zuges und das Spielende.", styles["BodyText"]),
+              Spacer(1, 11 * cm)]  # pushes the rules down, so the faction list runs from the left into the right column
+    for title, body in KRONENFELD:
+        story.append(Paragraph(title, styles["Heading1"]))
+        story += [Paragraph(p, styles["BodyText"]) for p in body]
+        story.append(Spacer(1, 0.4 * cm))
+    doc.build(story)
+
+
 BUILDERS = {
     "nordlicht-k3-handbuch.pdf": build_manual,
     "wartungsprotokoll-scan.pdf": build_scan,
     "gartenhaus-fjordblick.pdf": build_garden,
     "fjordhaven-rules.pdf": build_rules,
+    "kronenfeld-regeln.pdf": build_kronenfeld,
 }
 
 if __name__ == "__main__":
