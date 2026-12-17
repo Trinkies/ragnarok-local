@@ -13,7 +13,8 @@
 - kronenfeld-mission-sturmkueste.pdf, kronenfeld-mission-sternenturm.pdf
                                 two mission booklets of one series: the same boilerplate in both, a contents list
                                 with dot leaders, and resource symbols that came out as "Gold>" like icon fonts do
-                                -> near-duplicate hits, layout noise
+                                -> near-duplicate hits, layout noise; scenario setups as labels ("Fraktion: …",
+                                "FRAKTIONSANZAHL 2 Fraktionen") that are not the total of the game
 
     python samples/generate_samples.py fjordhaven-rules.pdf    # build only one file
 """
@@ -363,12 +364,15 @@ MISSIONS = {
         "Die Salzfahrer landen an der Küste des Tals. Wer die drei Leuchttürme hält, beherrscht den Seehandel.",
         "STARTRESSOURCEN Jede Fraktion erhält: 10 Gold> 3 Holz> 1 Stein>",
         "SZENARIOLÄNGE Das Szenario Salzwind dauert 9 Runden.",
+        "FRAKTIONSANZAHL 2 Fraktionen",
+        "FRAKTIONSVORBEREITUNG Fraktion: Salzfahrer Fraktionsheld: Brann Fraktionsarmee: 2 Matrosen, 1 Kanone",
         "SIEGBEDINGUNG Es gewinnt, wer am Ende der 9. Runde die meisten Leuchttürme hält.",
     ]),
     "kronenfeld-mission-sternenturm.pdf": ("Kronenfeld – Missionsheft Sternenturm", "Sternenfall", [
         "Ein Stern ist in das Tal gestürzt. Der Lichtorden will seine Splitter für die Bibliothek bergen.",
         "STARTRESSOURCEN Jede Fraktion erhält: 6 Gold> 5 Holz> 2 Stein>",
         "SZENARIOLÄNGE Das Szenario Sternenfall dauert 12 Runden.",
+        "FRAKTIONSANZAHL 3 Fraktionen",
         "SIEGBEDINGUNG Es gewinnt, wer zuerst 4 Sternensplitter in eine eigene Burg bringt.",
     ]),
 }

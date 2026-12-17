@@ -27,6 +27,10 @@ public class PromptAndBudgetTests
         // llama3.2 sometimes answered with "[4] [5]" only; the prompt has to forbid that explicitly.
         Assert.Contains("only of source numbers is wrong", prompt, StringComparison.Ordinal);
         Assert.Contains("complete sentences", prompt, StringComparison.Ordinal);
+        // qwen2.5 refused "Is Castle a faction?" next to a source saying "Faction: Castle".
+        Assert.Contains("A fact in a label, list or table counts as stated", prompt, StringComparison.Ordinal);
+        // ... and answered "4 factions" from one scenario's setup ("4 Fraktionen (2 vs. 2)").
+        Assert.Contains("is not the total", prompt, StringComparison.Ordinal);
     }
 
     [Fact]

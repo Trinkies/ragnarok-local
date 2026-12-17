@@ -16,8 +16,11 @@ public static class PromptBuilder
 
         Rules:
         1. Use only facts that are stated in the sources. Do not use general knowledge.
+           A fact in a label, list or table counts as stated: "Faction: Castle" states that Castle is a faction.
         2. Answer in complete sentences that state the facts themselves (numbers, names, steps).
            A reply that consists only of source numbers is wrong.
+           For a total or a complete list ("how many", "which ... are there"), name every item the sources mention.
+           A number that belongs to one scenario, example or setup is not the total.
         3. End each sentence with the number of the source that supports it, in square brackets.
            Example: "Der Tank fasst 1,8 Liter [2]."
         4. If the sources do not contain the answer, reply exactly: "{0}"
