@@ -57,14 +57,19 @@ public sealed class ChatService(
         var groups = Glossary.Parse(glossary);
         var rewritten = await SearchQueryAsync(history, question, ct);
         var (searchQuery, terms) = GlossaryExpansion.Expand(rewritten, groups);
-        var hits = await RetrieveAsync(searchQuery, scope, mode, ct);
+        var (hits, reranked) = await RetrieveAsync(searchQuery, scope, mode, ct);
         if (rewritten != question)
         {
             // A small model sometimes carries the topic of earlier questions into a question that needed no
             // rewriting ("Wie sieht eine Spielrunde aus?" after questions about factions). Searching the question
             // as asked as well keeps its own hits in the context; the rewrite still adds what the question left open.
             var (asked, askedTerms) = GlossaryExpansion.Expand(question, groups);
-            hits = Diverse(HybridRanker.MergeQueries(hits, await RetrieveAsync(asked, scope, mode, ct)));
+            var (askedHits, askedReranked) = await RetrieveAsync(asked, scope, mode, ct);
+
+            // Reranker scores mean the same for both queries, so the better one decides; search scores do not.
+            hits = Diverse(reranked && askedReranked
+                ? Reranking.MergeByScore(hits, askedHits)
+                : HybridRanker.MergeQueries(hits, askedHits));
             terms = [.. terms, .. askedTerms.Where(g => !terms.Any(t => t.SequenceEqual(g)))];
         }
 
@@ -201,18 +206,19 @@ public sealed class ChatService(
 
     /// <param name="scope">Documents of the conversation's library; null searches all documents.</param>
     /// <param name="mode">Hybrid (default), semantic only or keyword only, chosen per conversation.</param>
-    private async Task<IReadOnlyList<SearchHit>> RetrieveAsync(
+    /// <returns>The hits, and whether the reranker scored them (their scores are then the reranker's).</returns>
+    private async Task<(IReadOnlyList<SearchHit> Hits, bool Reranked)> RetrieveAsync(
         string question, IReadOnlyCollection<Guid>? scope, SearchMode mode, CancellationToken ct)
     {
         if (scope is { Count: 0 })
         {
-            return []; // library without documents: the prompt makes the model decline
+            return ([], false); // library without documents: the prompt makes the model decline
         }
 
         if (mode == SearchMode.Keyword)
         {
             // No topic cut-off here: keyword scores have no common scale. The user chose exact terms.
-            return Diverse(NearDuplicates.Remove(await KeywordSearchAsync(question, scope, ct)));
+            return (Diverse(NearDuplicates.Remove(await KeywordSearchAsync(question, scope, ct))), false);
         }
 
         IReadOnlyList<SearchHit> semantic;
@@ -228,18 +234,20 @@ public sealed class ChatService(
             // Without retrieval the prompt tells the model it has no sources, so it declines
             // instead of hallucinating. The user still gets an answer instead of an error page.
             logger.LogError(ex, "Retrieval failed, answering without sources");
-            return [];
+            return ([], false);
         }
 
         if (mode == SearchMode.Semantic || semantic.Count == 0)
         {
             var passed = RelevanceFilter.Apply(semantic, _options.MaxScoreGap);
-            return Diverse(await RerankAsync(question, passed, [passed, semantic], ct));
+            var (hits, reranked) = await RerankAsync(question, passed, [passed, semantic], ct);
+            return (Diverse(hits), reranked);
         }
 
         var keyword = await KeywordSearchAsync(question, scope, ct);
         var fused = HybridRanker.Fuse(semantic, keyword, _options.MaxScoreGap, _options.KeywordRescue, Candidates);
-        return Diverse(await RerankAsync(question, fused, [fused, semantic, NearDuplicates.Remove(keyword)], ct));
+        var (ranked, rerankedFused) = await RerankAsync(question, fused, [fused, semantic, NearDuplicates.Remove(keyword)], ct);
+        return (Diverse(ranked), rerankedFused);
     }
 
     /// <summary>
@@ -247,18 +255,18 @@ public sealed class ChatService(
     /// Falls back to <paramref name="found"/> if the reranker fails or rates every candidate as unrelated.
     /// </summary>
     /// <param name="candidates">Candidate lists in order of trust; the reranker scores the first <see cref="RagOptions.RerankCandidates"/>.</param>
-    private async Task<IReadOnlyList<SearchHit>> RerankAsync(
+    private async Task<(IReadOnlyList<SearchHit> Hits, bool Reranked)> RerankAsync(
         string query, IReadOnlyList<SearchHit> found, IReadOnlyList<SearchHit>[] candidates, CancellationToken ct)
     {
         if (reranker is null || _options.RerankCandidates <= 0)
         {
-            return found;
+            return (found, false);
         }
 
         var pool = Reranking.Pool(_options.RerankCandidates, candidates);
         if (pool.Count == 0)
         {
-            return found;
+            return (found, false);
         }
 
         try
@@ -268,15 +276,15 @@ public sealed class ChatService(
             if (ranked.Count == 0)
             {
                 logger.LogInformation("Reranker rated all {Count} candidates below {MinScore}, using the search order", pool.Count, _options.RerankMinScore);
-                return found;
+                return (found, false);
             }
 
-            return ranked;
+            return (ranked, true);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Reranking failed, using the search order");
-            return found;
+            return (found, false);
         }
     }
 

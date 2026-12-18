@@ -75,6 +75,58 @@ public sealed class RerankingTests : IDisposable
     }
 
     [Fact]
+    public async Task AskAsync_FollowUp_OrdersTheHitsOfBothQueriesByTheirBetterRerankerScore()
+    {
+        // Real case: a chunk both searches kept with a low score (0,10) came first, ahead of chunks with 0,50,
+        // because the rank fusion favours chunks found twice. Reranker scores can be compared directly.
+        const string rewritten = "Wie viele Fraktionen gibt es insgesamt?";
+        const string asked = "Ich hatte zehn in Erinnerung";
+        _vectors.Hits = [Hit("Weak", 0.6f), Hit("ForRewrite", 0.59f), Hit("ForAsked", 0.58f)];
+        var reranker = new FakeReranker(new Dictionary<string, float>())
+        {
+            ByQuery = (query, passage) => (query, passage) switch
+            {
+                (_, "Weak") => 0.10f,
+                (rewritten, "ForRewrite") => 0.60f,
+                (asked, "ForAsked") => 0.50f,
+                _ => 0.01f,
+            },
+        };
+        var model = new FakeChatModel("ok");
+        var service = new ChatService(
+            _db, _embeddings, _vectors, model,
+            Microsoft.Extensions.Options.Options.Create(new RagOptions { ExpandSections = 0 }),
+            TimeProvider.System, NullLogger<ChatService>.Instance, reranker);
+        var sessionId = await new ChatSessionService(_db, TimeProvider.System).CreateAsync(CancellationToken.None);
+        await foreach (var _ in service.AskAsync(sessionId, "Welche Fraktionen gibt es?", CancellationToken.None))
+        {
+        }
+
+        model.RewriteReply = rewritten;
+        var events = new List<ChatEvent>();
+        await foreach (var e in service.AskAsync(sessionId, asked, CancellationToken.None))
+        {
+            events.Add(e);
+        }
+
+        var sources = Assert.IsType<SourcesFound>(events[0]).Sources;
+        Assert.Equal(["ForRewrite", "ForAsked", "Weak"], sources.Select(s => s.Excerpt));
+        Assert.Equal([0.60f, 0.50f, 0.10f], sources.Select(s => s.Score));
+    }
+
+    [Fact]
+    public void MergeByScore_KeepsEachChunkOnceWithItsBetterScore()
+    {
+        var a = Hit("A", 0.2f);
+        var b = Hit("B", 0.7f);
+
+        var merged = Reranking.MergeByScore([a, b], [a with { Score = 0.9f }]);
+
+        Assert.Equal(["A", "B"], merged.Select(h => h.Payload.Text));
+        Assert.Equal(0.9f, merged[0].Score);
+    }
+
+    [Fact]
     public async Task AskAsync_RerankerFails_UsesTheSearchOrder()
     {
         _vectors.Hits = [Hit("Erster", 0.7f), Hit("Zweiter", 0.68f)];

@@ -77,6 +77,57 @@ public sealed class SectionSplitterTests
     }
 
     [Fact]
+    public void Split_LabelBetweenTwoItemsOfAList_IsNoHeading()
+    {
+        // Real case (shape only, text made up): an expansion marker beside a list of round steps. As a heading it
+        // cut the list in two, and an answer about the round stopped after the first half.
+        const string page = """
+            RUNDENABLAUF
+            Ungerade Runden sind Erntrunden:
+                 ▷ Alle erhalten Gold aus ihren Minen
+                   und Dörfern.
+                STURMKÜSTE-ERWEITERUNG
+
+                 ▷ Zieht eine Sturmkarte.
+            Gerade Runden sind Sternrunden.
+            """;
+
+        var section = Assert.Single(SectionSplitter.Split(page, null));
+
+        Assert.Equal("RUNDENABLAUF", section.Heading);
+        Assert.Contains("Gerade Runden sind Sternrunden.", section.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Split_HeadingWithSpaceAboveIt_BetweenTwoLists_StaysAHeading()
+    {
+        const string page = """
+                •   Jede Partie hat zwei Teile.
+
+                  KAMPAGNE
+                •   Jede Kampagne hat drei Kapitel.
+            """;
+
+        Assert.Equal(["KAMPAGNE"], SectionSplitter.Split(page, "ÜBERSICHT").Skip(1).Select(s => s.Heading));
+    }
+
+    [Fact]
+    public void Split_NumberedCalloutsOfAFigure_AreNoHeadings()
+    {
+        // Real case (shape only): the legend under a card illustration became the heading of the next page.
+        const string page = """
+            RUNDENABLAUF
+            Zu Beginn jeder Runde dreht ihr alle Marker um.
+                   1. Name                  3. Effekt
+                   2. Hintergrund
+            """;
+
+        Assert.Equal("RUNDENABLAUF", Assert.Single(SectionSplitter.Split(page, null)).Heading);
+        Assert.Equal("RUNDENABLAUF", SectionSplitter.LastHeading(page, null));
+        Assert.Equal("3. Dach", SectionSplitter.LastHeading("2. Wände\nText.\n3. Dach\nText.", null));
+    }
+
+    [Fact]
     public void Split_TextBeforeFirstHeading_BelongsToCarriedHeading()
     {
         var sections = SectionSplitter.Split("Fortsetzung von Seite 1.\n5. Störungen\nText.", "4. Reinigung");

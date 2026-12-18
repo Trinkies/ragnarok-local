@@ -10,7 +10,7 @@ namespace Ragnarok.Application.Ingestion;
 public static class ColumnLayout
 {
     /// <summary>Part of the index profile: bump when the reordering changes, so documents are re-indexed.</summary>
-    public const int Version = 3;
+    public const int Version = 4;
 
     private const int MinGutterWidth = 2;
 
@@ -65,11 +65,13 @@ public static class ColumnLayout
             right.Clear();
         }
 
+        int leftGap = 0, rightGap = 0;
         foreach (var line in lines)
         {
             if (Crosses(line, gutter.Start, gutter.End))
             {
                 Flush();
+                leftGap = rightGap = 0;
                 output.Add(line);
                 continue;
             }
@@ -77,21 +79,36 @@ public static class ColumnLayout
             var leftPart = line.Length > gutter.Start ? line[..gutter.Start].TrimEnd() : line.TrimEnd();
             var rightPart = line.Length > gutter.End ? line[gutter.End..].TrimEnd() : string.Empty;
 
-            // A blank line ends a paragraph in both columns; text on one side leaves no gap in the other.
-            if (leftPart.Length > 0 || rightPart.Length == 0)
-            {
-                left.Add(leftPart);
-            }
-
-            if (rightPart.Length > 0 || leftPart.Length == 0)
-            {
-                right.Add(rightPart);
-            }
+            // A blank line ends a paragraph in both columns; text on one side leaves no gap in the other, unless the
+            // other side stayed empty for several lines: that is vertical space on the page (above a heading, around
+            // a box) and stays one blank line, so a heading is still told from a label inside a list.
+            Add(left, leftPart, ref leftGap, rightPart.Length == 0);
+            Add(right, rightPart, ref rightGap, leftPart.Length == 0);
         }
 
         Flush();
         return output;
+
+        static void Add(List<string> column, string part, ref int gap, bool otherEmpty)
+        {
+            if (part.Length == 0 && !otherEmpty)
+            {
+                gap++; // empty here while the other column has text
+                return;
+            }
+
+            if (part.Length > 0 && gap >= MinVerticalGap && column.Count > 0 && column[^1].Length > 0)
+            {
+                column.Add(string.Empty);
+            }
+
+            gap = 0;
+            column.Add(part);
+        }
     }
+
+    /// <summary>Empty lines in one column, beside text in the other, that count as vertical space.</summary>
+    private const int MinVerticalGap = 2;
 
     /// <summary>The widest-supported run of character positions that is blank on almost every line, or null.</summary>
     internal static (int Start, int End)? FindGutter(IReadOnlyList<string> lines)
