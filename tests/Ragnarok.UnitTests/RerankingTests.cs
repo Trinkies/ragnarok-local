@@ -1,0 +1,168 @@
+using System.Net;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Ragnarok.Application.Abstractions;
+using Ragnarok.Application.Chat;
+using Ragnarok.Application.Options;
+using Ragnarok.Infrastructure;
+using Ragnarok.Infrastructure.Reranking;
+
+namespace Ragnarok.UnitTests;
+
+public sealed class RerankingTests : IDisposable
+{
+    private readonly InMemoryDb _db = new();
+    private readonly FakeEmbeddings _embeddings = new();
+    private readonly FakeVectorStore _vectors = new();
+
+    [Fact]
+    public void Pool_JoinsListsInOrder_WithoutRepeatingAChunk_UpToTheMaximum()
+    {
+        var a = Hit("A", 0.9f);
+        var b = Hit("B", 0.8f);
+        var c = Hit("C", 0.7f);
+        var d = Hit("D", 0.6f);
+
+        var pool = Reranking.Pool(3, [a, b], [b, c], [d]);
+
+        Assert.Equal(["A", "B", "C"], pool.Select(h => h.Payload.Text));
+    }
+
+    [Fact]
+    public void Apply_OrdersByRerankerScore_ReplacesTheScore_AndDropsUnrelatedHits()
+    {
+        var pool = new[] { Hit("A", 0.9f), Hit("B", 0.8f), Hit("C", 0.7f), Hit("D", 0.6f) };
+
+        var ranked = Reranking.Apply(pool, [0.2f, 0.01f, 0.9f, 0.2f], minScore: 0.05f);
+
+        Assert.Equal(["C", "A", "D"], ranked.Select(h => h.Payload.Text)); // A before D: tie keeps the pool order
+        Assert.Equal(0.9f, ranked[0].Score);
+    }
+
+    [Fact]
+    public void Apply_WrongNumberOfScores_Throws()
+    {
+        Assert.Throws<ArgumentException>(() => Reranking.Apply([Hit("A", 0.9f)], [0.5f, 0.5f], 0.05f));
+    }
+
+    [Fact]
+    public async Task AskAsync_RerankerBringsBackTheListThatTheSearchRankedLow()
+    {
+        // Real case: "Welche Fraktionen gibt es?" found pages that mention factions in passing; the page that lists
+        // all expansions fell under the relative cut-off, and a keyword hit naming them was not plausible enough.
+        var listPage = Hit("Erweiterungen: Sternenturm, Glutberg, Nebeltal.", 0.40f);
+        var keywordOnly = Hit("Fraktionen im Grundspiel: Lichtorden, Schattenhof.", 1f);
+        _vectors.Hits = [Hit("Wähle eine Fraktion.", 0.60f), Hit("Jede Fraktion hat Helden.", 0.58f), listPage];
+        _vectors.KeywordHits = [keywordOnly];
+        var reranker = new FakeReranker(new Dictionary<string, float>
+        {
+            [listPage.Payload.Text] = 0.92f,
+            [keywordOnly.Payload.Text] = 0.88f,
+            ["Wähle eine Fraktion."] = 0.30f,
+            ["Jede Fraktion hat Helden."] = 0.02f,
+        });
+
+        var sources = await AskAsync(reranker, "Welche Fraktionen gibt es?");
+
+        Assert.Equal(
+            [listPage.Payload.Text, keywordOnly.Payload.Text, "Wähle eine Fraktion."],
+            sources.Select(s => s.Text));
+        Assert.Equal(0.92f, sources[0].Score);
+        var call = Assert.Single(reranker.Calls);
+        Assert.Equal("Welche Fraktionen gibt es?", call.Query);
+        Assert.Equal(4, call.Passages.Count);
+    }
+
+    [Fact]
+    public async Task AskAsync_RerankerFails_UsesTheSearchOrder()
+    {
+        _vectors.Hits = [Hit("Erster", 0.7f), Hit("Zweiter", 0.68f)];
+        var reranker = new FakeReranker(new Dictionary<string, float>()) { Fail = true };
+
+        var sources = await AskAsync(reranker, "Frage");
+
+        Assert.Equal(["Erster", "Zweiter"], sources.Select(s => s.Text));
+    }
+
+    [Fact]
+    public async Task AskAsync_RerankerRatesEverythingUnrelated_UsesTheSearchOrder()
+    {
+        _vectors.Hits = [Hit("Erster", 0.7f), Hit("Zweiter", 0.68f)];
+        var reranker = new FakeReranker(new Dictionary<string, float> { ["Erster"] = 0.01f, ["Zweiter"] = 0.02f });
+
+        var sources = await AskAsync(reranker, "Frage");
+
+        Assert.Equal(["Erster", "Zweiter"], sources.Select(s => s.Text));
+    }
+
+    [Fact]
+    public async Task HttpReranker_PostsQueryAndPassages_AndReadsTheScores()
+    {
+        var handler = new StubHttpHandler(_ => StubHttpHandler.Json("""{"scores":[0.9,0.1]}"""));
+        var reranker = new HttpReranker(new HttpClient(handler) { BaseAddress = new Uri("http://reranker:8867") });
+
+        var scores = await reranker.ScoreAsync("Welche Fraktionen?", ["Liste", "Kampf"], CancellationToken.None);
+
+        Assert.Equal([0.9f, 0.1f], scores);
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal("/rerank", request.Path);
+        Assert.Contains("\"query\":\"Welche Fraktionen?\"", request.Body, StringComparison.Ordinal);
+        Assert.Contains("\"passages\":[\"Liste\",\"Kampf\"]", request.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task HttpReranker_WrongNumberOfScores_Throws()
+    {
+        var handler = new StubHttpHandler(_ => StubHttpHandler.Json("""{"scores":[0.9]}"""));
+        var reranker = new HttpReranker(new HttpClient(handler) { BaseAddress = new Uri("http://reranker:8867") });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => reranker.ScoreAsync("Frage", ["A", "B"], CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task HttpReranker_ServerError_Throws()
+    {
+        var handler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var reranker = new HttpReranker(new HttpClient(handler) { BaseAddress = new Uri("http://reranker:8867") });
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => reranker.ScoreAsync("Frage", ["A"], CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("http://reranker:8867", true)]
+    public void AddInfrastructure_RegistersTheRerankerOnlyWithAUrl(string? url, bool registered)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Reranker:Url"] = url })
+            .Build();
+        using var provider = new ServiceCollection().AddLogging().AddInfrastructure(configuration).BuildServiceProvider();
+
+        Assert.Equal(registered, provider.GetService<IReranker>() is HttpReranker);
+    }
+
+    private async Task<List<(string Text, float Score)>> AskAsync(IReranker reranker, string question)
+    {
+        var service = new ChatService(
+            _db, _embeddings, _vectors, new FakeChatModel("ok"),
+            Microsoft.Extensions.Options.Options.Create(new RagOptions { ExpandSections = 0 }),
+            TimeProvider.System, NullLogger<ChatService>.Instance, reranker);
+        var sessionId = await new ChatSessionService(_db, TimeProvider.System).CreateAsync(CancellationToken.None);
+        var model = new List<ChatEvent>();
+        await foreach (var e in service.AskAsync(sessionId, question, CancellationToken.None))
+        {
+            model.Add(e);
+        }
+
+        return Assert.IsType<SourcesFound>(model[0]).Sources.Select(s => (s.Excerpt, s.Score)).ToList();
+    }
+
+    private static SearchHit Hit(string text, float score) =>
+        new(new ChunkPayload(Guid.NewGuid(), "regel.pdf", 1, 0, text, IsOcr: false), score);
+
+    public void Dispose() => _db.Dispose();
+}

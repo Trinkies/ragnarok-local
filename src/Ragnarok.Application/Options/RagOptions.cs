@@ -66,6 +66,15 @@ public sealed class RagOptions
     /// <summary>Longest text of a joined section, in characters.</summary>
     public int MaxSectionChars { get; set; } = 3000;
 
+    /// <summary>
+    /// How many candidates the reranker scores, when one is configured (Reranker:Url). More finds chunks the search
+    /// ranked low, but each costs time on the CPU.
+    /// </summary>
+    public int RerankCandidates { get; set; } = 30;
+
+    /// <summary>Reranker score (0–1) below which a candidate is ignored.</summary>
+    public float RerankMinScore { get; set; } = 0.05f;
+
     /// <summary>Rewrite follow-up questions into standalone search queries with the chat model (one extra, short call).</summary>
     public bool RewriteFollowUps { get; set; } = true;
 }

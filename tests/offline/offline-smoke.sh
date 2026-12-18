@@ -70,4 +70,8 @@ jq -r .answer <<< "$answer"
 jq -e --arg f "$(basename "$sample")" '[.sources[].fileName] | index($f) != null' <<< "$answer" > /dev/null \
   || fail "the answer does not cite $(basename "$sample")"
 
-echo "== OK: started, ingested with PaddleOCR and answered with sources - all offline"
+# The chat falls back to the search order when the reranker fails; make sure it scored the hits offline.
+"${compose[@]}" logs --no-color reranker | grep -q '"POST /rerank HTTP/1.1" 200' \
+  || fail "the reranker did not answer (model not cached, or it tried to reach the internet?)"
+
+echo "== OK: started, ingested with PaddleOCR, re-ranked and answered with sources - all offline"

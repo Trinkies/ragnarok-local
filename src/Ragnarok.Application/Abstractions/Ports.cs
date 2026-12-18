@@ -25,6 +25,16 @@ public interface IEmbeddingModel
     Task<float[]> EmbedAsync(string text, EmbeddingKind kind, CancellationToken ct);
 }
 
+/// <summary>
+/// Cross-encoder that reads the query together with each passage and scores how well the passage answers it.
+/// Slower than vector search but far more exact, so it only re-orders the candidates the search found.
+/// </summary>
+public interface IReranker
+{
+    /// <returns>One score per passage, in the order given, between 0 (unrelated) and 1 (answers the query).</returns>
+    Task<IReadOnlyList<float>> ScoreAsync(string query, IReadOnlyList<string> passages, CancellationToken ct);
+}
+
 /// <summary>Stores chunk vectors and finds the most similar ones for a query vector.</summary>
 public interface IVectorStore
 {

@@ -38,7 +38,8 @@ public sealed class ChatService(
     IChatModel chatModel,
     IOptions<RagOptions> options,
     TimeProvider clock,
-    ILogger<ChatService> logger)
+    ILogger<ChatService> logger,
+    IReranker? reranker = null)
 {
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly RagOptions _options = options.Value;
@@ -232,11 +233,51 @@ public sealed class ChatService(
 
         if (mode == SearchMode.Semantic || semantic.Count == 0)
         {
-            return Diverse(RelevanceFilter.Apply(semantic, _options.MaxScoreGap));
+            var passed = RelevanceFilter.Apply(semantic, _options.MaxScoreGap);
+            return Diverse(await RerankAsync(question, passed, [passed, semantic], ct));
         }
 
         var keyword = await KeywordSearchAsync(question, scope, ct);
-        return Diverse(HybridRanker.Fuse(semantic, keyword, _options.MaxScoreGap, _options.KeywordRescue, Candidates));
+        var fused = HybridRanker.Fuse(semantic, keyword, _options.MaxScoreGap, _options.KeywordRescue, Candidates);
+        return Diverse(await RerankAsync(question, fused, [fused, semantic, NearDuplicates.Remove(keyword)], ct));
+    }
+
+    /// <summary>
+    /// Re-orders the candidates with the cross-encoder, if one is configured (see <see cref="Reranking"/>).
+    /// Falls back to <paramref name="found"/> if the reranker fails or rates every candidate as unrelated.
+    /// </summary>
+    /// <param name="candidates">Candidate lists in order of trust; the reranker scores the first <see cref="RagOptions.RerankCandidates"/>.</param>
+    private async Task<IReadOnlyList<SearchHit>> RerankAsync(
+        string query, IReadOnlyList<SearchHit> found, IReadOnlyList<SearchHit>[] candidates, CancellationToken ct)
+    {
+        if (reranker is null || _options.RerankCandidates <= 0)
+        {
+            return found;
+        }
+
+        var pool = Reranking.Pool(_options.RerankCandidates, candidates);
+        if (pool.Count == 0)
+        {
+            return found;
+        }
+
+        try
+        {
+            var scores = await reranker.ScoreAsync(query, pool.Select(h => h.Payload.Text).ToList(), ct);
+            var ranked = Reranking.Apply(pool, scores, _options.RerankMinScore);
+            if (ranked.Count == 0)
+            {
+                logger.LogInformation("Reranker rated all {Count} candidates below {MinScore}, using the search order", pool.Count, _options.RerankMinScore);
+                return found;
+            }
+
+            return ranked;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Reranking failed, using the search order");
+            return found;
+        }
     }
 
     /// <summary>

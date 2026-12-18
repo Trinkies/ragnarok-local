@@ -11,6 +11,7 @@ on:
       - tests/e2e/eval-set.json
       - tests/Ragnarok.E2ETests/RealModelEvaluationTests.cs
       - services/paddleocr/**
+      - services/reranker/**
       - src/Ragnarok.Web/Components/Pages/Chat/**
       - .github/workflows/e2e-real-models.yml
   workflow_dispatch:
@@ -69,7 +70,7 @@ jobs:
           dotnet build tests/Ragnarok.E2ETests -c Release
           pwsh tests/Ragnarok.E2ETests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
 
-      - name: Wait until Ollama, Qdrant and PaddleOCR are healthy
+      - name: Wait until Ollama, Qdrant, PaddleOCR and the reranker are healthy
         run: |
           for i in $(seq 1 120); do
             status=$(curl -fsS http://localhost:8080/health/ready 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin)['status'])" 2>/dev/null || echo starting)

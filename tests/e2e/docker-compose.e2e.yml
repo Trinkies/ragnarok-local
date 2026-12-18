@@ -4,6 +4,7 @@
 #   E2E_BASE_URL=http://localhost:8080 dotnet test tests/Ragnarok.E2ETests
 #
 # PaddleOCR is left out on purpose (multi-GB image); OCR runs through Tesseract inside the web image.
+# The reranker is left out too: its scores would make the fake model's retrieval non-deterministic.
 services:
   fake-ollama:
     image: python:3.11-slim
@@ -22,6 +23,7 @@ services:
       Ocr__Engines__0: Tesseract
       # Hashed bag-of-words similarities are low; keep every hit so retrieval is deterministic.
       Rag__MinScore: "0"
+      Reranker__Url: ""
     depends_on: !override
       qdrant:
         condition: service_started

@@ -16,6 +16,8 @@ services:
       Ollama__EmbeddingModel: ${EMBEDDING_MODEL:-bge-m3}
       Qdrant__BaseUrl: http://qdrant:6333
       Ocr__PaddleOcrUrl: http://paddleocr:8866
+      # Cross-encoder that re-orders the search hits; RERANKER_URL= (empty) turns it off.
+      Reranker__Url: ${RERANKER_URL-http://reranker:8867}
       # REST API under /api: optional key (header X-Api-Key) and origins allowed to call it from a browser.
       Api__Key: ${API_KEY:-}
       Api__AllowedOrigins__0: ${API_ALLOWED_ORIGIN:-}
@@ -29,6 +31,8 @@ services:
       qdrant:
         condition: service_started
       paddleocr:
+        condition: service_started
+      reranker:
         condition: service_started
     restart: unless-stopped
 
@@ -79,8 +83,17 @@ services:
       - paddlemodels:/home/ocr/.paddlex
     restart: unless-stopped
 
+  # Multilingual cross-encoder (bge-reranker-v2-m3, INT8, CPU). Downloads the model (about 0.6 GB)
+  # into the volume on first start; afterwards it needs no internet.
+  reranker:
+    build: services/reranker
+    volumes:
+      - rerankermodels:/home/reranker/.cache/fastembed
+    restart: unless-stopped
+
 volumes:
   appdata:
   ollama:
   qdrant:
   paddlemodels:
+  rerankermodels:

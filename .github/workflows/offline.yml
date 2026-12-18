@@ -12,6 +12,7 @@ on:
       - docker-compose.yml
       - Dockerfile
       - services/paddleocr/**
+      - services/reranker/**
       - tests/offline/**
       - .github/workflows/offline.yml
   workflow_dispatch:
@@ -64,4 +65,4 @@ jobs:
 
       - name: Container logs
         if: failure()
-        run: docker compose logs --no-color --tail 200 web paddleocr ollama ollama-init qdrant
+        run: docker compose logs --no-color --tail 200 web paddleocr reranker ollama ollama-init qdrant

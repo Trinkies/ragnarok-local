@@ -12,6 +12,7 @@ using Ragnarok.Infrastructure.Pdf;
 using Ragnarok.Infrastructure.Persistence;
 using Ragnarok.Infrastructure.Processes;
 using Ragnarok.Infrastructure.Qdrant;
+using Ragnarok.Infrastructure.Reranking;
 
 namespace Ragnarok.Infrastructure;
 
@@ -20,6 +21,7 @@ public static class DependencyInjection
     public const string OllamaClientName = "ollama";
     public const string QdrantClientName = "qdrant";
     public const string PaddleOcrClientName = "paddleocr";
+    public const string RerankerClientName = "reranker";
 
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
@@ -32,6 +34,7 @@ public static class DependencyInjection
         services.Configure<PopplerOptions>(configuration.GetSection(PopplerOptions.SectionName));
         services.Configure<OcrOptions>(configuration.GetSection(OcrOptions.SectionName));
         services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.SectionName));
+        services.Configure<RerankerOptions>(configuration.GetSection(RerankerOptions.SectionName));
 
         AddPersistence(services, configuration);
 
@@ -55,6 +58,8 @@ public static class DependencyInjection
         services.AddTransient<IEmbeddingModel>(sp => sp.GetRequiredService<OllamaClient>());
         services.AddTransient<IVectorStore>(sp => ActivatorUtilities.CreateInstance<QdrantVectorStore>(sp, Client(sp, QdrantClientName)));
 
+        AddReranker(services, configuration);
+
         services.AddSingleton<IProcessRunner, ProcessRunner>();
         services.AddSingleton<IPdfTextExtractor, PopplerPdfTextExtractor>();
         services.AddTransient<IEnumerable<IOcrEngine>>(CreateOcrChain);
@@ -70,6 +75,28 @@ public static class DependencyInjection
             .AddTypeActivatedCheck<HttpHealthCheck>("paddleocr", HealthStatus.Degraded, ["dependency"], PaddleOcrClientName, "health");
 
         return services;
+    }
+
+    /// <summary>
+    /// The reranker is optional: without Reranker:Url no <see cref="IReranker"/> is registered and the chat uses
+    /// the search order. When configured, a missing sidecar only degrades (the chat falls back the same way).
+    /// </summary>
+    private static void AddReranker(IServiceCollection services, IConfiguration configuration)
+    {
+        if (string.IsNullOrWhiteSpace(configuration[$"{RerankerOptions.SectionName}:Url"]))
+        {
+            return;
+        }
+
+        services.AddHttpClient(RerankerClientName, (sp, c) =>
+        {
+            var reranker = sp.GetRequiredService<IOptions<RerankerOptions>>().Value;
+            c.BaseAddress = reranker.Url;
+            c.Timeout = reranker.Timeout;
+        });
+        services.AddTransient<IReranker>(sp => new HttpReranker(Client(sp, RerankerClientName)));
+        services.AddHealthChecks()
+            .AddTypeActivatedCheck<HttpHealthCheck>("reranker", HealthStatus.Degraded, ["dependency"], RerankerClientName, "health");
     }
 
     private static void AddPersistence(IServiceCollection services, IConfiguration configuration)

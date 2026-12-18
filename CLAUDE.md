@@ -5,7 +5,7 @@ this file explains the intent so the rules also apply where no hook looks.
 
 ## What this is
 A fully local RAG chatbot for PDF documents: Blazor Server UI, Ollama (chat + embeddings),
-Qdrant (vectors), Poppler (text extraction), PaddleOCR + Tesseract (scanned pages), SQLite or PostgreSQL (metadata).
+Qdrant (vectors), Poppler (text extraction), PaddleOCR + Tesseract (scanned pages), a cross-encoder reranker (sidecar), SQLite or PostgreSQL (metadata).
 **Nothing may call a cloud service at runtime.** That is the product's core promise.
 
 ## Commands
@@ -16,7 +16,7 @@ Qdrant (vectors), Poppler (text extraction), PaddleOCR + Tesseract (scanned page
 - RAG evaluation with real models (slow): workflow "E2E with real models" (nightly, or Actions → Run workflow). Locally: full stack up, then `E2E_BASE_URL=http://localhost:8080 E2E_REAL_MODELS=1 dotnet test tests/Ragnarok.E2ETests --filter RealModelEvaluationTests`; report in `TestResults/playwright/eval-report.md`
 - PostgreSQL tests (skipped otherwise): `TEST_POSTGRES="Host=localhost;Username=postgres;Database=postgres" dotnet test tests/Ragnarok.IntegrationTests --filter PostgresTests`
 - Hook tests: `bash tests/hooks/test-hooks.sh`
-- Sidecar tests: `cd services/paddleocr && python -m pytest`
+- Sidecar tests: `cd services/paddleocr && python -m pytest`, `cd services/reranker && python -m pytest`
 - Run everything: `docker compose up -d --build` → http://localhost:8080
 - Run web app locally against containers: `docker compose up -d ollama ollama-init qdrant paddleocr` then `dotnet run --project src/Ragnarok.Web`
 
@@ -25,7 +25,7 @@ Qdrant (vectors), Poppler (text extraction), PaddleOCR + Tesseract (scanned page
 - `Ragnarok.Application` – use cases (`ChatService`, `IngestionService`, `DocumentService`), ports in `Abstractions/Ports.cs`, pure logic (`TextChunker`, `ContextBudget`, `PromptBuilder`).
 - `Ragnarok.Infrastructure` – adapters: Ollama, Qdrant (REST), Poppler/Tesseract (CLI via `IProcessRunner`), PaddleOCR (HTTP sidecar), EF Core SQLite, background ingestion.
 - `Ragnarok.Web` – Blazor components, REST API (`Api/`, minimal APIs) and composition root. No business logic in `.razor` files or endpoints: both call the same Application services.
-- `services/paddleocr` – Python FastAPI sidecar, the only Python in the repo.
+- `services/paddleocr`, `services/reranker` – Python FastAPI sidecars, the only Python in the repo.
 
 ## Rules
 1. **Ports before adapters.** New external system → interface in Application, implementation in Infrastructure, fake in `tests/Ragnarok.UnitTests/Fakes.cs`.

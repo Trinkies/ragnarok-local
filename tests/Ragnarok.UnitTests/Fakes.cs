@@ -246,3 +246,23 @@ internal sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessa
         return respond(request);
     }
 }
+
+/// <summary>Scores passages by a fixed text-to-score map (0 for unknown passages) and records the calls.</summary>
+internal sealed class FakeReranker(IReadOnlyDictionary<string, float> scores) : IReranker
+{
+    public List<(string Query, IReadOnlyList<string> Passages)> Calls { get; } = [];
+
+    public bool Fail { get; set; }
+
+    public Task<IReadOnlyList<float>> ScoreAsync(string query, IReadOnlyList<string> passages, CancellationToken ct)
+    {
+        Calls.Add((query, passages));
+        if (Fail)
+        {
+            throw new HttpRequestException("reranker down");
+        }
+
+        IReadOnlyList<float> result = passages.Select(p => scores.GetValueOrDefault(p)).ToList();
+        return Task.FromResult(result);
+    }
+}
