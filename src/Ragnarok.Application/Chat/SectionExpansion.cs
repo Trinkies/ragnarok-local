@@ -96,6 +96,10 @@ public static class SectionExpansion
         return text.TrimEnd() + "\n" + probe;
     }
 
+    /// <summary>Chunks with the same key belong to one section: same document, same page, same context header.</summary>
+    public static (Guid DocumentId, int Page, string Header) SectionKey(SearchHit hit) =>
+        (hit.Payload.DocumentId, hit.Payload.PageNumber, Header(hit.Payload.Text));
+
     private static string Header(string text) => text.Split('\n', 2)[0];
 
     private static string Body(string text) => text.Split('\n', 2) is [_, var body] ? body : string.Empty;

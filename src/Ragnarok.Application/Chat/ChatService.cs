@@ -99,7 +99,8 @@ public sealed class ChatService(
     }
 
     /// <summary>
-    /// Joins the best hits with the neighbouring chunks of their section (see <see cref="SectionExpansion"/>).
+    /// Joins the best hits, and the best of several hits from one section, with the neighbouring chunks of their
+    /// section (see <see cref="SectionExpansion"/>).
     /// Hits that a joined section now contains are dropped, so no text is sent twice.
     /// </summary>
     private async Task<IReadOnlyList<SearchHit>> ExpandSectionsAsync(IReadOnlyList<SearchHit> hits, CancellationToken ct)
@@ -113,12 +114,16 @@ public sealed class ChatService(
         var covered = new HashSet<(Guid, int)>();
         try
         {
-            for (var i = 0; i < Math.Min(_options.ExpandSections, result.Count); i++)
+            // Several hits from one section (a page split into chunks) are joined wherever they rank: the search
+            // found them anyway, and apart the model reads them as unrelated lists.
+            var shared = hits.GroupBy(SectionExpansion.SectionKey).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+            for (var i = 0; i < result.Count; i++)
             {
                 var hit = result[i];
-                if (covered.Contains((hit.Payload.DocumentId, hit.Payload.ChunkIndex)))
+                if ((i >= _options.ExpandSections && !shared.Remove(SectionExpansion.SectionKey(hit)))
+                    || covered.Contains((hit.Payload.DocumentId, hit.Payload.ChunkIndex)))
                 {
-                    continue; // already part of a better hit's section
+                    continue; // not among the best, alone in its section, or already part of a better hit's section
                 }
 
                 var neighbours = await vectorStore.GetChunksAsync(hit.Payload.DocumentId, SectionExpansion.NeighbourIndices(hit), ct);

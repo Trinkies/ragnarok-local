@@ -179,6 +179,32 @@ public sealed class ChatServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AskAsync_JoinsSeveralHitsOfOneSection_AlsoBelowTheBestHits()
+    {
+        // Real case: three chunks of the page with seven expansions were hits 4, 5 and 7; only the two best hits
+        // were joined, so the model saw three loose pieces and answered that the names were not in the documents.
+        var doc = Guid.NewGuid();
+        ChunkPayload Chunk(int index, string body) => new(doc, "regel.pdf", 70, index, "Regelheft › ERWEITERUNGEN\n" + body, false);
+        _vectors.Hits =
+        [
+            Hit("Anderes A", page: 1, score: 0.6f), Hit("Anderes B", page: 2, score: 0.58f), Hit("Anderes C", page: 3, score: 0.57f),
+            new SearchHit(Chunk(10, "Sternenturm: Gelehrte."), 0.55f), new SearchHit(Chunk(12, "Nebeltal: Seher."), 0.54f),
+        ];
+        _vectors.StoredChunks.AddRange([Chunk(10, "Sternenturm: Gelehrte."), Chunk(11, "Glutberg: Schmiede."), Chunk(12, "Nebeltal: Seher.")]);
+        var sessionId = await CreateSessionAsync();
+        var model = new FakeChatModel("ok");
+
+        var events = await CollectAsync(CreateService(model).AskAsync(sessionId, "Wie heißen die Fraktionen?", CancellationToken.None));
+
+        var sources = Assert.IsType<SourcesFound>(events[0]).Sources;
+        Assert.Equal(4, sources.Count);
+        Assert.Single(sources, s => s.PageNumber == 70);
+        var prompt = model.LastPrompt![0].Content;
+        Assert.True(prompt.IndexOf("Sternenturm", StringComparison.Ordinal) < prompt.IndexOf("Glutberg", StringComparison.Ordinal));
+        Assert.True(prompt.IndexOf("Glutberg", StringComparison.Ordinal) < prompt.IndexOf("Nebeltal", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task AskAsync_LoadingNeighboursFails_AnswersWithTheHitsAsFound()
     {
         _vectors.Hits = [Hit("Text", page: 1, score: 0.7f)];
