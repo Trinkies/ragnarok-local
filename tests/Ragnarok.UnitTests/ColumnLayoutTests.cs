@@ -84,6 +84,33 @@ public class ColumnLayoutTests
     }
 
     [Fact]
+    public void Reorder_KeepsVerticalSpaceOfOneColumn_AsABlankLine()
+    {
+        // Real case (shape only, text made up): a heading in the left column with space above it, while the right
+        // column ran on. Joined without a gap, the heading looked like a label inside the list above it.
+        const string page = """
+                • Die Karte zeigt die Felder des          Jede Runde beginnt mit dem Würfeln
+                  Szenarios.                              der Ereignisse. Danach zieht jede
+                                                          Person in Zugreihenfolge und baut
+                                                          eine Burg, wenn sie genug Gold hat.
+                   KAMPAGNE
+                • Jede Kampagne hat drei Kapitel.         Am Ende der Runde wird gewertet.
+                • Ein Kapitel dauert eine Partie.         Gleichstand gewinnt der Startspieler.
+                  Ende der Kampagne nach Kapitel drei.    Danach beginnt die nächste Runde.
+            """;
+
+        var lines = ColumnLayout.Reorder(page).Split('\n').Select(l => l.Trim()).ToList();
+
+        var heading = lines.IndexOf("KAMPAGNE");
+        Assert.Equal(string.Empty, lines[heading - 1]);
+        Assert.Equal("Szenarios.", lines[heading - 2]);
+
+        // One empty line beside text is no space: the paragraph of the right column stays in one piece.
+        var right = lines.IndexOf("Am Ende der Runde wird gewertet.");
+        Assert.Equal("eine Burg, wenn sie genug Gold hat.", lines[right - 1]);
+    }
+
+    [Fact]
     public void Reorder_SplitsNarrowBoxesSideBySide()
     {
         // Real case (shape only, text made up): an overview page with one narrow box per expansion, four in a row.

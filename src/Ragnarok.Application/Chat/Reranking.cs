@@ -53,4 +53,15 @@ public static class Reranking
             .OrderByDescending(h => h.Score) // stable: ties keep the pool order
             .ToList();
     }
+
+    /// <summary>
+    /// Merges the re-ranked hits of two queries for one question (the rewritten follow-up and the question as asked):
+    /// each chunk once with its better score, best first; ties go to <paramref name="first"/>.
+    /// </summary>
+    public static IReadOnlyList<SearchHit> MergeByScore(IReadOnlyList<SearchHit> first, IReadOnlyList<SearchHit> second) =>
+        first.Concat(second)
+            .GroupBy(h => (h.Payload.DocumentId, h.Payload.ChunkIndex))
+            .Select(g => g.MaxBy(h => h.Score)!)
+            .OrderByDescending(h => h.Score) // stable: ties keep the order of first, then second
+            .ToList();
 }

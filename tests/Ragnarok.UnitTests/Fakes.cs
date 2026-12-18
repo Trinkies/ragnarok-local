@@ -254,6 +254,9 @@ internal sealed class FakeReranker(IReadOnlyDictionary<string, float> scores) : 
 
     public bool Fail { get; set; }
 
+    /// <summary>Scores per query and passage; when set, it replaces the fixed map.</summary>
+    public Func<string, string, float>? ByQuery { get; set; }
+
     public Task<IReadOnlyList<float>> ScoreAsync(string query, IReadOnlyList<string> passages, CancellationToken ct)
     {
         Calls.Add((query, passages));
@@ -262,7 +265,7 @@ internal sealed class FakeReranker(IReadOnlyDictionary<string, float> scores) : 
             throw new HttpRequestException("reranker down");
         }
 
-        IReadOnlyList<float> result = passages.Select(p => scores.GetValueOrDefault(p)).ToList();
+        IReadOnlyList<float> result = passages.Select(p => ByQuery?.Invoke(query, p) ?? scores.GetValueOrDefault(p)).ToList();
         return Task.FromResult(result);
     }
 }
