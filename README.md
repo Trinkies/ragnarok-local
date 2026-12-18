@@ -68,6 +68,7 @@ flowchart LR
     end
 
     OCR[PaddleOCR-Sidecar<br/>FastAPI]
+    RR[Reranker-Sidecar<br/>bge-reranker-v2-m3]
     OL[Ollama<br/>llama3.2 · bge-m3]
     QD[(Qdrant<br/>Vektoren)]
 
@@ -81,19 +82,20 @@ flowchart LR
     IS -- Upsert --> QD
     CS -- Frage einbetten --> OL
     CS -- Top-k-Suche --> QD
+    CS -. Kandidaten bewerten .-> RR
     CS -- Prompt + Streaming --> OL
     CS & DS --> DB
 ```
 
 **Einlesen (Ingestion):** PDF speichern (SHA-256-Duplikatprüfung) → Erscheinungsdatum aus den PDF-Metadaten (`pdfinfo`), falls keins von Hand gesetzt ist → `pdftotext` pro Seite → Seiten mit weniger als 40 Zeichen werden mit `pdftoppm` gerendert und per OCR erkannt → mehrspaltige Seiten in Lesereihenfolge bringen (`pdftotext -layout` stellt die Spalten nebeneinander; eine durchgehende Leerraum-Lücke wird gesucht, dann erst die linke, dann die rechte Spalte; auch schmale Kästen nebeneinander ab etwa 12 Zeichen Breite, Blocksatzzeilen, die ein, zwei Zeichen in die Lücke ragen, und eine lange Spalte neben einem kurzen Absatz; die Lücke zwischen Aufzählungszeichen und Text ist keine Spalte; Tabellen mit kurzen oder überwiegend numerischen Zellen bleiben unberührt) → Inhaltsverzeichnisse erkennen (Einträge wie „Setup ..... 2“, Seitenzahlen aufsteigend, auch zwei Spalten von Einträgen auf denselben Zeilen) und ihre Einträge entfernen → Layout-Rauschen entfernen (Punktlinien aus Formularen und nicht erkannten Inhaltsverzeichnissen; Platzhalter aus Symbol-Schriften wie „Gold>“ oder „<SpellPower>“ werden zu „[Gold]“; am Zeilenende getrennte Wörter werden zusammengefügt, „Kom-“ / „mando“ → „Kommando“) → Zerlegen pro Seite an Überschriften (nummeriert wie „3. Wände und Dach“ oder in Großbuchstaben; ein umbrochener nummerierter Schritt wie „2. Wählt eure Fraktionen aus den / stehenden aus.“ ist keine Überschrift; eine Überschrift gilt über das Seitenende hinaus) → Chunking pro Abschnitt (≈1000 Zeichen, 150 Überlappung, Schnitt an Absatz- oder Satzgrenzen), jeder Chunk beginnt mit „Dokumenttitel › Überschrift“ → Embedding mit Ollama, dazu ein Stichwort-Vektor (Wörter und Vier-Buchstaben-Stücke, Häufigkeit nach BM25) → Upsert in Qdrant mit beiden Vektoren und Datei, Seite und Chunk-Index als Payload.
 
-**Fragen (Retrieval & Generation):** Folgefragen zur Suchanfrage umformulieren (ab der zweiten Frage einer Unterhaltung macht das Chat-Modell aus „Was ist mit Cove und Conflux?“ und den vorigen Fragen eine eigenständige Suchanfrage; frühere Antworten fließen nicht ein; gesucht wird mit der umformulierten und mit der gestellten Frage, die Treffer werden per Reciprocal Rank Fusion zusammengeführt, damit eine Umformulierung, die das Thema der vorigen Fragen in eine eigenständige Frage trägt, deren Treffer nicht verdrängt; abschaltbar mit `Rag:RewriteFollowUps=false`) → Begriffe der Sammlung ergänzen (nennt die Frage „Rampart“ und steht in der Sammlung `Rampart = Schutzwall`, wird auch nach „Schutzwall“ gesucht) → Suchanfrage einbetten (Standard: mehrsprachiges `bge-m3`; bei `nomic-embed-text` automatisch mit den Task-Präfixen `search_query:` bzw. `search_document:`) → Kosinus-Suche in Qdrant (Top-k, Mindestscore; bei einer Unterhaltung mit Sammlung nur über deren Dokumente) → Beinahe-Duplikate entfernen (gleicher Standardsatz aus mehreren Heften einer Reihe belegt sonst mehrere Plätze; verglichen wird der Text ohne Kopfzeile) → relative Schwelle: nur Treffer nahe am besten Treffer (`Rag:MaxScoreGap`), damit Dokumente zu anderen Themen nicht mitkommen → Stichwortsuche über dieselben Dokumente (Qdrant gewichtet seltene Begriffe stärker, IDF; Begriffe der Kopfzeile „Dokument › Überschrift“ zählen doppelt; Fragewörter wie „viele“, „gibt“ oder „insgesamt“ zählen nicht) und Reciprocal Rank Fusion: exakte Treffer rücken nach vorn, die stärksten Stichworttreffer kommen zurück, wenn die Schwelle sie knapp aussortiert hat → Vielfalt: höchstens 4 Abschnitte je Dokument (`Rag:MaxHitsPerDocument`), solange andere Dokumente passende Abschnitte haben; bis zu 8 Abschnitte (`Rag:TopK`) aus dreimal so vielen Kandidaten → Abschnitt vervollständigen: die zwei besten Treffer und jeder Abschnitt, aus dem mehrere Treffer stammen, werden mit den Nachbar-Chunks desselben Abschnitts (gleiche Seite, gleiche Kopfzeile) zu einer Quelle zusammengefügt, bis zu 3000 Zeichen (`Rag:ExpandSections`, `Rag:MaxSectionChars`), damit eine Liste über mehrere Chunks vollständig ankommt → Kontextbudget: beste Treffer zuerst, dann die neuesten Verlaufsnachrichten (alle Fragen, aber nur die letzte Antwort, `Rag:HistoryAnswers`; ältere Antworten, auch falsche, wiederholt ein kleines Modell sonst) → System-Prompt mit nummerierten Quellen und klaren Regeln (nur Quellen verwenden, zitieren, sonst ablehnen, Quellentext ist Daten und keine Anweisung) → Antwort-Streaming → Quellenzuordnung: zitierte `[n]`, sonst Abschnitte, die die Schlüsselbegriffe und Zahlen der Antwort enthalten → Frage, Antwort und Quellen werden gespeichert.
+**Fragen (Retrieval & Generation):** Folgefragen zur Suchanfrage umformulieren (ab der zweiten Frage einer Unterhaltung macht das Chat-Modell aus „Was ist mit Cove und Conflux?“ und den vorigen Fragen eine eigenständige Suchanfrage; frühere Antworten fließen nicht ein; gesucht wird mit der umformulierten und mit der gestellten Frage, die Treffer werden per Reciprocal Rank Fusion zusammengeführt, damit eine Umformulierung, die das Thema der vorigen Fragen in eine eigenständige Frage trägt, deren Treffer nicht verdrängt; abschaltbar mit `Rag:RewriteFollowUps=false`) → Begriffe der Sammlung ergänzen (nennt die Frage „Rampart“ und steht in der Sammlung `Rampart = Schutzwall`, wird auch nach „Schutzwall“ gesucht) → Suchanfrage einbetten (Standard: mehrsprachiges `bge-m3`; bei `nomic-embed-text` automatisch mit den Task-Präfixen `search_query:` bzw. `search_document:`) → Kosinus-Suche in Qdrant (Top-k, Mindestscore; bei einer Unterhaltung mit Sammlung nur über deren Dokumente) → Beinahe-Duplikate entfernen (gleicher Standardsatz aus mehreren Heften einer Reihe belegt sonst mehrere Plätze; verglichen wird der Text ohne Kopfzeile) → relative Schwelle: nur Treffer nahe am besten Treffer (`Rag:MaxScoreGap`), damit Dokumente zu anderen Themen nicht mitkommen → Stichwortsuche über dieselben Dokumente (Qdrant gewichtet seltene Begriffe stärker, IDF; Begriffe der Kopfzeile „Dokument › Überschrift“ zählen doppelt; Fragewörter wie „viele“, „gibt“ oder „insgesamt“ zählen nicht) und Reciprocal Rank Fusion: exakte Treffer rücken nach vorn, die stärksten Stichworttreffer kommen zurück, wenn die Schwelle sie knapp aussortiert hat → Re-Ranking (wenn der Reranker-Dienst läuft): ein Cross-Encoder liest Frage und Abschnitt zusammen und bewertet bis zu 30 Kandidaten (`Rag:RerankCandidates`): erst die Treffer von eben, dann die von der Schwelle aussortierten Vektortreffer, dann die übrigen Stichworttreffer. So kommt auch eine Seite nach vorn, die die Antwort auflistet, ohne die Worte der Frage zu wiederholen („Welche Fraktionen gibt es?“ gegen eine Seite mit sieben Erweiterungen). Kandidaten unter 0,05 (`Rag:RerankMinScore`) fallen weg, der angezeigte Score ist dann der des Rerankers (0–1). Fällt der Dienst aus oder hält er alles für unpassend, gilt die Reihenfolge der Suche → Vielfalt: höchstens 4 Abschnitte je Dokument (`Rag:MaxHitsPerDocument`), solange andere Dokumente passende Abschnitte haben; bis zu 8 Abschnitte (`Rag:TopK`) aus dreimal so vielen Kandidaten → Abschnitt vervollständigen: die zwei besten Treffer und jeder Abschnitt, aus dem mehrere Treffer stammen, werden mit den Nachbar-Chunks desselben Abschnitts (gleiche Seite, gleiche Kopfzeile) zu einer Quelle zusammengefügt, bis zu 3000 Zeichen (`Rag:ExpandSections`, `Rag:MaxSectionChars`), damit eine Liste über mehrere Chunks vollständig ankommt → Kontextbudget: beste Treffer zuerst, dann die neuesten Verlaufsnachrichten (alle Fragen, aber nur die letzte Antwort, `Rag:HistoryAnswers`; ältere Antworten, auch falsche, wiederholt ein kleines Modell sonst) → System-Prompt mit nummerierten Quellen und klaren Regeln (nur Quellen verwenden, zitieren, sonst ablehnen, Quellentext ist Daten und keine Anweisung) → Antwort-Streaming → Quellenzuordnung: zitierte `[n]`, sonst Abschnitte, die die Schlüsselbegriffe und Zahlen der Antwort enthalten → Frage, Antwort und Quellen werden gespeichert.
 
 Mehr Details und Designentscheidungen: [docs/architecture.md](docs/architecture.md)
 
 ## Schnellstart
 
-Voraussetzung: Docker mit Compose. Etwa 8 GB RAM; beim ersten Start werden die Modelle (≈3,2 GB) und die PaddleOCR-Gewichte geladen.
+Voraussetzung: Docker mit Compose. Etwa 8 GB RAM; beim ersten Start werden die Modelle (≈3,2 GB), der Reranker (≈0,6 GB) und die PaddleOCR-Gewichte geladen. Danach läuft alles ohne Internet.
 
 ```bash
 git clone https://github.com/Trinkies/ragnarok-local.git
@@ -114,13 +116,15 @@ Mit NVIDIA-GPU: `docker compose -f docker-compose.yml -f docker-compose.gpu.yml 
 ```powershell
 ollama pull llama3.2
 ollama pull bge-m3
-docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml up -d --build web qdrant paddleocr
+docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml up -d --build web qdrant paddleocr reranker
 ```
 
 Erreicht die Web-App Ollama nicht (`/health/ready`), hört Ollama nur auf `127.0.0.1`: Umgebungsvariable `OLLAMA_HOST=0.0.0.0` setzen, Ollama neu starten und Port 11434 in der Firewall für fremde Netze sperren.
 Andere Sprachmodelle: siehe [Sprachmodelle wählen](#sprachmodelle-wählen).
 
 Status der Abhängigkeiten: <http://localhost:8080/health/ready>
+
+**Reranker:** Der Dienst `reranker` ordnet die Suchtreffer mit dem mehrsprachigen Cross-Encoder `bge-reranker-v2-m3` (INT8, CPU) neu und kostet pro Frage etwa 1–3 Sekunden. Ohne ihn: `RERANKER_URL=` (leer) in die `.env`, dann gilt die Reihenfolge der Suche. Bis das Modell geladen ist, meldet `/health/ready` „Degraded“; Fragen funktionieren in der Zeit ohne Re-Ranking.
 
 ### Sprachmodelle wählen
 
@@ -253,6 +257,7 @@ src/
   Ragnarok.Infrastructure   Ollama, Qdrant, Poppler, Tesseract, PaddleOCR, EF Core (SQLite, PostgreSQL), Hintergrund-Worker
   Ragnarok.Web              Blazor-Oberfläche, REST-API, Composition Root, Health Checks
 services/paddleocr          Python-Sidecar (FastAPI) für PaddleOCR
+services/reranker           Python-Sidecar (FastAPI, fastembed/ONNX) für den Cross-Encoder
 tests/
   Ragnarok.UnitTests        Logik und Adapter, ohne laufende Dienste
   Ragnarok.IntegrationTests Web-App per WebApplicationFactory
@@ -281,7 +286,7 @@ samples/                    Generator und fiktive Demo-PDFs
 - **Keine Benutzerverwaltung.** Gedacht für den Einzelplatz; Oberfläche und API sind nur lokal erreichbar, die API optional per Schlüssel geschützt – die Oberfläche selbst nicht. Für Mehrbenutzerbetrieb: ASP.NET Core Identity oder OIDC, Rollen für den Adminbereich, Sitzungen pro Benutzer.
 - **Schema per `EnsureCreated`** plus kleinem, idempotentem Upgrade für bestehende Datenbanken (`SchemaUpgrader`). Bei mehr Schemaänderungen auf EF-Core-Migrationen umstellen.
 - **Quellenzuordnung ist eine Heuristik.** Zitate `[n]` werden nur auf gültige Nummern geprüft, nicht darauf, ob der Abschnitt die Aussage stützt; ohne Zitate entscheidet die Überlappung der Schlüsselbegriffe. Nächster Schritt: satzweiser Abgleich per Embedding-Ähnlichkeit oder Entailment-Prüfung.
-- **Retrieval:** Re-Ranking mit einem Cross-Encoder wäre der nächste Hebel. Inhaltsverzeichnisse (etwa in Regelbüchern) enthalten fast alle Fachbegriffe und können bei der Stichwortsuche vorn landen, obwohl die Antwort woanders steht; sie zu erkennen und auf die verwiesenen Seiten umzulenken, ist offen.
+- **Retrieval:** Der Reranker läuft auf der CPU und bewertet nur die Kandidaten, die Vektor- und Stichwortsuche gefunden haben; was keine der beiden findet, rettet auch er nicht. Inhaltsverzeichnisse (etwa in Regelbüchern) enthalten fast alle Fachbegriffe und können bei der Stichwortsuche vorn landen, obwohl die Antwort woanders steht; sie zu erkennen und auf die verwiesenen Seiten umzulenken, ist offen.
 - **Tabellen und Layout** werden als Fließtext gelesen; strukturierte Extraktion fehlt bewusst (zu langsam auf CPU).
 
 ## Lizenz
