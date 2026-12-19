@@ -30,6 +30,14 @@ public static class ContextBudget
     }
 
     /// <summary>
+    /// Drops questions that never got an answer (the model or the connection failed). Right before the new
+    /// question, such a question looks like a second one to answer: the model then declined it ("Dazu finde ich …")
+    /// in front of the actual answer.
+    /// </summary>
+    public static IReadOnlyList<PromptMessage> WithoutUnanswered(IReadOnlyList<PromptMessage> history) =>
+        history.Where((m, i) => m.Role != "user" || (i + 1 < history.Count && history[i + 1].Role == "assistant")).ToList();
+
+    /// <summary>
     /// Keeps all questions but only the newest <paramref name="keepAnswers"/> answers. An old answer that was
     /// wrong ("there are four factions") is otherwise repeated by small models even when the new sources
     /// say otherwise, and its source numbers refer to sources of an earlier turn. Negative keeps all.

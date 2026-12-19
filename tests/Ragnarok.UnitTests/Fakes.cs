@@ -268,6 +268,8 @@ internal sealed class FakeReranker(IReadOnlyDictionary<string, float> scores) : 
 
     public bool Fail { get; set; }
 
+    public bool TimeOut { get; set; }
+
     /// <summary>Scores per query and passage; when set, it replaces the fixed map.</summary>
     public Func<string, string, float>? ByQuery { get; set; }
 
@@ -277,6 +279,12 @@ internal sealed class FakeReranker(IReadOnlyDictionary<string, float> scores) : 
         if (Fail)
         {
             throw new HttpRequestException("reranker down");
+        }
+
+        if (TimeOut)
+        {
+            // HttpClient reports its own timeout as a cancellation, although the caller did not cancel.
+            throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.");
         }
 
         IReadOnlyList<float> result = passages.Select(p => ByQuery?.Invoke(query, p) ?? scores.GetValueOrDefault(p)).ToList();

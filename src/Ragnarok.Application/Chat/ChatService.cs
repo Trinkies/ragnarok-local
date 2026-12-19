@@ -86,7 +86,7 @@ public sealed class ChatService(
 
         var usedChars = contextHits.Sum(h => h.Payload.Text.Length);
         var trimmedHistory = ContextBudget.SelectHistory(
-            ContextBudget.WithoutOldAnswers(history, _options.HistoryAnswers), _options.HistoryMessages, Math.Max(0, _options.MaxContextChars - usedChars));
+            ContextBudget.WithoutOldAnswers(ContextBudget.WithoutUnanswered(history), _options.HistoryAnswers), _options.HistoryMessages, Math.Max(0, _options.MaxContextChars - usedChars));
 
         var messages = new List<PromptMessage> { PromptMessage.System(PromptBuilder.BuildSystemPrompt(contextHits, priorities, terms, await PublishedAsync(contextHits, ct))) };
         messages.AddRange(trimmedHistory);
@@ -144,7 +144,7 @@ public sealed class ChatService(
                 }
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Loading neighbouring chunks failed, using the hits as found");
             return hits;
@@ -200,7 +200,7 @@ public sealed class ChatService(
             logger.LogInformation("Query {Query} ({Asked}) also searched in {Documents} as {Translated}", query, asked, documents, translated);
             return translated;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Translating the query failed, searching in its own language only");
             return null;
@@ -254,7 +254,7 @@ public sealed class ChatService(
             logger.LogInformation("Follow-up question {Question} searched as {Query}", question, query);
             return query;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Rewriting the follow-up question failed, searching with the question itself");
             return question;
@@ -286,7 +286,7 @@ public sealed class ChatService(
             // Repeated boilerplate from a series of booklets would take several of the few slots.
             semantic = NearDuplicates.Remove(await vectorStore.SearchAsync(vector, Candidates, _options.MinScore, scope, ct));
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             // Without retrieval the prompt tells the model it has no sources, so it declines
             // instead of hallucinating. The user still gets an answer instead of an error page.
@@ -343,7 +343,7 @@ public sealed class ChatService(
                 string.Join(", ", ranked.Take(_options.TopK).Select(h => $"{h.Payload.FileName} p.{h.Payload.PageNumber} {h.Score:0.00}")));
             return (ranked, Rerank.Done);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Reranking failed, using the search order");
             return (found, Rerank.Off);
@@ -385,7 +385,7 @@ public sealed class ChatService(
         {
             return await vectorStore.SearchKeywordsAsync(query, Candidates, scope, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Keyword search failed, using the vector search only");
             return [];

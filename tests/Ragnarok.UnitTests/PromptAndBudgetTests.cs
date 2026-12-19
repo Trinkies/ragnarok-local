@@ -138,4 +138,22 @@ public class PromptAndBudgetTests
 
     private static SearchHit Hit(string text, float score, int page = 1, bool ocr = false) =>
         new(new ChunkPayload(Guid.NewGuid(), "doc.pdf", page, 0, text, ocr), score);
+
+    [Fact]
+    public void WithoutUnanswered_DropsQuestionsThatNeverGotAnAnswer()
+    {
+        // Real case: the first question failed without an answer; the model then declined it in front of the
+        // answer to the second one.
+        IReadOnlyList<PromptMessage> history =
+        [
+            PromptMessage.User("Erste Frage ohne Antwort"),
+            PromptMessage.User("Zweite Frage"),
+            PromptMessage.Assistant("Antwort"),
+            PromptMessage.User("Dritte Frage ohne Antwort"),
+        ];
+
+        var kept = ContextBudget.WithoutUnanswered(history);
+
+        Assert.Equal(["Zweite Frage", "Antwort"], kept.Select(m => m.Content));
+    }
 }
