@@ -151,6 +151,40 @@ public sealed class RerankingTests : IDisposable
         Assert.Equal("Erweiterungen mit neuen Fraktionen", source.Excerpt);
     }
 
+    [Theory]
+    [InlineData("Wie viele Fraktionen gibt es insgesamt?", "Welche Fraktionen gibt es insgesamt?")]
+    [InlineData("Wieviele Fraktionen gibt es?", "Welche Fraktionen gibt es?")]
+    [InlineData("How many factions are there?", "Which factions are there?")]
+    [InlineData("Welche Fraktionen gibt es?", null)]
+    [InlineData("Wie viele", null)]
+    public void CountQuestion_IsAlsoAskedAsAListQuestion(string question, string? list)
+    {
+        Assert.Equal(list, CountQuestion.AsListQuestion(question));
+    }
+
+    [Fact]
+    public async Task AskAsync_CountQuestion_FindsTheListThatNeverStatesTheNumber()
+    {
+        // Real case: "Wie viele Fraktionen gibt es insgesamt?" rated the page listing seven expansions too low to
+        // appear; "Welche Fraktionen gibt es?" rated it high.
+        const string list = "Erweiterungen: Sternenturm, Glutberg, Nebeltal.";
+        _vectors.Hits = [Hit("Jede Fraktion hat 7 Einheiten.", 0.6f), Hit(list, 0.5f)];
+        var reranker = new FakeReranker(new Dictionary<string, float>())
+        {
+            ByQuery = (query, passage) => (query.StartsWith("Welche", StringComparison.Ordinal), passage) switch
+            {
+                (true, list) => 0.9f,
+                (_, "Jede Fraktion hat 7 Einheiten.") => 0.3f,
+                _ => 0.01f,
+            },
+        };
+
+        var sources = await AskAsync(reranker, "Wie viele Fraktionen gibt es insgesamt?");
+
+        Assert.Equal([list, "Jede Fraktion hat 7 Einheiten."], sources.Select(s => s.Text));
+        Assert.Contains(reranker.Calls, c => c.Query == "Welche Fraktionen gibt es insgesamt?");
+    }
+
     [Fact]
     public void MergeByScore_KeepsEachChunkOnceWithItsBetterScore()
     {
