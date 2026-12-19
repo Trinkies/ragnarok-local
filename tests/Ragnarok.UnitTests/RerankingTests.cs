@@ -175,6 +175,18 @@ public sealed class RerankingTests : IDisposable
     }
 
     [Fact]
+    public async Task AskAsync_RerankerTimesOut_UsesTheSearchOrder()
+    {
+        // HttpClient's timeout surfaces as TaskCanceledException; it must not end the answer like a closed tab.
+        _vectors.Hits = [Hit("Erster", 0.7f), Hit("Zweiter", 0.68f)];
+        var reranker = new FakeReranker(new Dictionary<string, float>()) { TimeOut = true };
+
+        var sources = await AskAsync(reranker, "Frage");
+
+        Assert.Equal(["Erster", "Zweiter"], sources.Select(s => s.Text));
+    }
+
+    [Fact]
     public async Task AskAsync_RerankerRatesEverythingUnrelated_UsesTheSearchOrder()
     {
         _vectors.Hits = [Hit("Erster", 0.7f), Hit("Zweiter", 0.68f)];
