@@ -10,7 +10,7 @@ namespace Ragnarok.Application.Ingestion;
 public static class ColumnLayout
 {
     /// <summary>Part of the index profile: bump when the reordering changes, so documents are re-indexed.</summary>
-    public const int Version = 4;
+    public const int Version = 5;
 
     private const int MinGutterWidth = 2;
 
@@ -150,7 +150,7 @@ public static class ColumnLayout
             }
 
             // Ragged left columns make the run start early; the gutter itself is its blankest stretch.
-            (start, end) = BlankestStretch(blank, start, end, tolerance: Math.Max(1, text.Count / 20));
+            (start, end) = BlankestStretch(text, blank, start, end, tolerance: Math.Max(1, text.Count / 20));
             if (end - start < MinGutterWidth || width - end < MinColumnWidth)
             {
                 continue;
@@ -177,12 +177,52 @@ public static class ColumnLayout
     /// Within that stretch the gutter then shrinks to the positions blank on the most lines, if they are still wide
     /// enough: justified text that reaches one or two characters into the gutter ("feuer-assoziierte") would
     /// otherwise count as a line across both columns and leave the rest of the block unsplit.
+    /// If no stretch that wide is blank on the most lines (columns that only just do not touch, the left one ending
+    /// a little later on some lines, the right one starting a little earlier on others), the gutter is the stretch
+    /// that the fewest lines cross.
     /// </summary>
-    private static (int Start, int End) BlankestStretch(int[] blank, int start, int end, int tolerance)
+    private static (int Start, int End) BlankestStretch(List<string> lines, int[] blank, int start, int end, int tolerance)
     {
         var tolerant = LongestRun(blank, start, end, blank[start..end].Max() - tolerance);
         var strict = LongestRun(blank, tolerant.Start, tolerant.End, blank[tolerant.Start..tolerant.End].Max());
-        return strict.End - strict.Start >= MinGutterWidth ? strict : tolerant;
+        if (strict.End - strict.Start >= MinGutterWidth)
+        {
+            return strict;
+        }
+
+        return tolerant.End - tolerant.Start > MinGutterWidth ? FewestCrossings(lines, tolerant.Start, tolerant.End) : tolerant;
+    }
+
+    /// <summary>
+    /// The narrowest gutter within [start, end) that the fewest lines cross, widened as far as no further line
+    /// crosses it.
+    /// </summary>
+    private static (int Start, int End) FewestCrossings(List<string> lines, int start, int end)
+    {
+        int CrossingLines(int from, int to) => lines.Count(l => Crosses(l, from, to));
+
+        var best = (Start: start, End: start + MinGutterWidth);
+        var fewest = CrossingLines(best.Start, best.End);
+        for (var x = start + 1; x + MinGutterWidth <= end; x++)
+        {
+            var crossing = CrossingLines(x, x + MinGutterWidth);
+            if (crossing < fewest)
+            {
+                (best, fewest) = ((x, x + MinGutterWidth), crossing);
+            }
+        }
+
+        while (best.Start > start && CrossingLines(best.Start - 1, best.End) == fewest)
+        {
+            best.Start--;
+        }
+
+        while (best.End < end && CrossingLines(best.Start, best.End + 1) == fewest)
+        {
+            best.End++;
+        }
+
+        return best;
     }
 
     private static (int Start, int End) LongestRun(int[] blank, int start, int end, int peak)

@@ -311,4 +311,38 @@ public class ColumnLayoutTests
         Assert.Contains("•   Ihr könnt keinen Nebenhelden rekrutieren.", text, StringComparison.Ordinal);
         Assert.True(text.IndexOf("7 Runden", StringComparison.Ordinal) < text.IndexOf("STARTEINHEITEN", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void Reorder_ColumnsThatAlmostTouch_SplitWhereTheFewestLinesCross()
+    {
+        // Real case (shape only, text made up): a few left lines end one or two characters before the right column,
+        // one right line starts a character early and the page number sits between the columns. No stretch of two
+        // positions was blank on the most lines, so the gutter fell back to a wide stretch that those lines crossed:
+        // they stayed whole and mixed both columns ("… Trolls get to Throw      realm of Jotunheim …").
+        var lines = new List<string>
+        {
+            "DIE GEGNER DIESER ERWEITERUNG UND IHRE BESONDEREN FÄHIGKEITEN IM KAMPF",
+            "Jeder Gegner hat eigene Werte und Fähigkeiten, die hier für alle Gegnertypen erklärt werden.",
+        };
+        for (var i = 1; i <= 38; i++)
+        {
+            var left = i % 2 == 1 ? $"Links {i:00}: Regeln über Trolle und Kobolde" : $"Links {i:00}: Text über Trolle und Kobolde";
+            if (i is 6 or 20)
+            {
+                left += " und"; // ends right before the right column
+            }
+
+            lines.Add(left.PadRight(i == 12 ? 44 : 45) + $"Rechts {i:00}: Text über Frostriesen");
+        }
+
+        lines.Add(string.Empty);
+        lines.Add(new string(' ', 43) + "30");
+
+        var text = ColumnLayout.Reorder(string.Join('\n', lines)).Split('\n').Select(l => l.Trim()).ToArray();
+
+        Assert.DoesNotContain(text, l => l.Contains("Links", StringComparison.Ordinal) && l.Contains("Rechts", StringComparison.Ordinal));
+        Assert.Contains("Links 06: Text über Trolle und Kobolde und", text);
+        Assert.Contains("Rechts 12: Text über Frostriesen", text);
+        Assert.True(Array.IndexOf(text, "Links 38: Text über Trolle und Kobolde") < Array.IndexOf(text, "Rechts 01: Text über Frostriesen"));
+    }
 }
