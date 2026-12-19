@@ -75,6 +75,12 @@ public sealed class RagOptions
     /// <summary>Reranker score (0–1) below which a candidate is ignored.</summary>
     public float RerankMinScore { get; set; } = 0.05f;
 
+    /// <summary>
+    /// When the question is written in another language than the documents found, translate the query with the
+    /// chat model and search with both wordings (one extra, short call; only then).
+    /// </summary>
+    public bool TranslateQueries { get; set; } = true;
+
     /// <summary>Rewrite follow-up questions into standalone search queries with the chat model (one extra, short call).</summary>
     public bool RewriteFollowUps { get; set; } = true;
 }

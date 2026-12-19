@@ -5,7 +5,8 @@ Implements the three endpoints ragnarok-local calls, with the Python standard li
     GET  /api/tags   -> health check
     POST /api/embed  -> hashed bag-of-words vector (similar words -> similar vectors)
     POST /api/chat   -> streams an answer that quotes source [1] from the system prompt
-                        (a follow-up rewrite request gets the follow-up question back)
+                        (a follow-up rewrite request gets the follow-up question back,
+                        a query translation request the query unchanged)
 
 No model, no GPU, starts in a second, and always gives the same answer, so UI tests can
 assert on it. A question containing "#langsam" streams slowly so the stop button can be tested.
@@ -22,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DIMENSIONS = 256
 REWRITE = "You rewrite a follow-up question"
+TRANSLATE = "You translate a search query"
 NO_CONTEXT = "Dazu finde ich in den hochgeladenen Dokumenten keine Information."
 WORD = re.compile(r"\w+", re.UNICODE)
 SOURCE = re.compile(r"\[1\] (?P<file>[^\n]+?), page (?P<page>\d+).*?<source>\n(?P<text>.*?)\n</source>", re.S)
@@ -47,6 +49,10 @@ def answer_for(messages: list[dict]) -> tuple[list[str], float]:
         # Follow-up rewriting: search with the follow-up question itself, so tests stay predictable.
         follow_up = question.rsplit("Follow-up question:", 1)[-1].strip()
         return follow_up.split(" "), 0.0
+    if system.startswith(TRANSLATE):
+        # Query translation: return the query unchanged, so the search stays as without translation.
+        query = question.rsplit("Query:", 1)[-1].strip()
+        return query.split(" "), 0.0
     slow = "#langsam" in question
 
     match = SOURCE.search(system)

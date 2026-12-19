@@ -57,29 +57,25 @@ public sealed class ChatService(
         var groups = Glossary.Parse(glossary);
         var rewritten = await SearchQueryAsync(history, question, ct);
         var (searchQuery, terms) = GlossaryExpansion.Expand(rewritten, groups);
-        var (hits, reranked) = await RetrieveAsync(searchQuery, scope, mode, ct);
+        var found = await RetrieveAsync(searchQuery, scope, mode, ct);
         if (rewritten != question)
         {
             // A small model sometimes carries the topic of earlier questions into a question that needed no
             // rewriting ("Wie sieht eine Spielrunde aus?" after questions about factions). Searching the question
             // as asked as well keeps its own hits in the context; the rewrite still adds what the question left open.
             var (asked, askedTerms) = GlossaryExpansion.Expand(question, groups);
-            var (askedHits, askedReranked) = await RetrieveAsync(asked, scope, mode, ct);
-
-            hits = Diverse((reranked, askedReranked) switch
-            {
-                // Reranker scores mean the same for both queries, so the better one decides; search scores do not.
-                (Rerank.Done, Rerank.Done) => Reranking.MergeByScore(hits, askedHits),
-
-                // The reranker found nothing related to one wording ("Ich dachte, es sind 10"): its search order
-                // would only add unrelated chunks with scores of another scale.
-                (Rerank.Done, Rerank.NothingRelated) => hits,
-                (Rerank.NothingRelated, Rerank.Done) => askedHits,
-                _ => HybridRanker.MergeQueries(hits, askedHits),
-            });
+            found = Combine(found, await RetrieveAsync(asked, scope, mode, ct));
             terms = [.. terms, .. askedTerms.Where(g => !terms.Any(t => t.SequenceEqual(g)))];
         }
 
+        var translated = await TranslateAsync(rewritten, found.Hits, ct);
+        if (translated is not null)
+        {
+            var (translatedQuery, _) = GlossaryExpansion.Expand(translated, groups);
+            found = Combine(found, await RetrieveAsync(translatedQuery, scope, mode, ct));
+        }
+
+        var hits = Diverse(found.Hits);
         hits = await ExpandSectionsAsync(hits, ct);
         var contextHits = ContextBudget.SelectHits(hits, _options.MaxContextChars * 2 / 3);
         var sources = contextHits
@@ -155,6 +151,60 @@ public sealed class ChatService(
         }
 
         return result.Where(h => !covered.Contains((h.Payload.DocumentId, h.Payload.ChunkIndex))).ToList();
+    }
+
+    /// <summary>
+    /// Merges the hits of two wordings of one question (rewritten, as asked, translated).
+    /// </summary>
+    private static (IReadOnlyList<SearchHit> Hits, Rerank Reranked) Combine(
+        (IReadOnlyList<SearchHit> Hits, Rerank Reranked) first, (IReadOnlyList<SearchHit> Hits, Rerank Reranked) second) =>
+        (first.Reranked, second.Reranked) switch
+        {
+            // Reranker scores mean the same for every wording, so the better one decides; search scores do not.
+            (Rerank.Done, Rerank.Done) => (Reranking.MergeByScore(first.Hits, second.Hits), Rerank.Done),
+
+            // The reranker found nothing related to one wording ("Ich dachte, es sind 10"): its search order
+            // would only add unrelated chunks with scores of another scale.
+            (Rerank.Done, Rerank.NothingRelated) => first,
+            (Rerank.NothingRelated, Rerank.Done) => second,
+            _ => (HybridRanker.MergeQueries(first.Hits, second.Hits), Rerank.Off),
+        };
+
+    /// <summary>
+    /// The query in the language of the documents the search found, when the question is written in another
+    /// language (see <see cref="QueryTranslator"/>); null when both agree, either is unknown, or translating fails.
+    /// </summary>
+    private async Task<string?> TranslateAsync(string query, IReadOnlyList<SearchHit> hits, CancellationToken ct)
+    {
+        if (!_options.TranslateQueries || hits.Count == 0)
+        {
+            return null;
+        }
+
+        var asked = TextLanguage.Detect(query);
+        var documents = TextLanguage.Detect(string.Join('\n', hits.Take(5).Select(h => h.Payload.Text)));
+        if (asked is null || documents is null || asked == documents)
+        {
+            return null;
+        }
+
+        try
+        {
+            var reply = new StringBuilder();
+            await foreach (var token in chatModel.StreamAsync(QueryTranslator.BuildPrompt(query, documents), ct))
+            {
+                reply.Append(token);
+            }
+
+            var translated = QueryTranslator.ParseReply(reply.ToString(), query);
+            logger.LogInformation("Query {Query} ({Asked}) also searched in {Documents} as {Translated}", query, asked, documents, translated);
+            return translated;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Translating the query failed, searching in its own language only");
+            return null;
+        }
     }
 
     /// <summary>Publication dates of the documents behind the hits; documents without a date are left out.</summary>
