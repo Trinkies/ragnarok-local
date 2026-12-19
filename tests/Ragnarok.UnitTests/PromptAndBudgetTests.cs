@@ -36,11 +36,11 @@ public class PromptAndBudgetTests
     [Fact]
     public void BuildSystemPrompt_ListsNamedGlossaryTermsBeforeTheSources_OnlyWhenGiven()
     {
-        var withTerms = PromptBuilder.BuildSystemPrompt([Hit("Alpha", 0.9f, page: 4)], terms: [["Rampart", "Schutzwall"]]);
+        var withTerms = PromptBuilder.BuildSystemPrompt([Hit("Alpha", 0.9f, page: 4)], terms: [["Emberwatch", "Glutwacht"]]);
         var without = PromptBuilder.BuildSystemPrompt([Hit("Alpha", 0.9f, page: 4)]);
 
         Assert.Contains("## Terms", withTerms, StringComparison.Ordinal);
-        Assert.Contains("- Rampart = Schutzwall", withTerms, StringComparison.Ordinal);
+        Assert.Contains("- Emberwatch = Glutwacht", withTerms, StringComparison.Ordinal);
         Assert.True(withTerms.IndexOf("## Terms", StringComparison.Ordinal) < withTerms.IndexOf("## Sources", StringComparison.Ordinal));
         Assert.Contains("Do not use general knowledge", withTerms, StringComparison.Ordinal); // grounding rules stay
         Assert.DoesNotContain("## Terms", without, StringComparison.Ordinal);

@@ -124,7 +124,7 @@ public sealed class ChatServiceTests : IDisposable
     [Fact]
     public async Task AskAsync_FollowUp_SearchesWithRewrittenQuery_ButAnswersTheOriginalQuestion()
     {
-        // Real case: "Was ist mit Cove und Conflux?" after "Welche Fraktionen gibt es?" found nothing about factions.
+        // Real case: "Was ist mit Bay und Starspire?" after "Welche Fraktionen gibt es?" found nothing about factions.
         _vectors.Hits = [Hit("Fraktionen der Erweiterungen", page: 70, score: 0.7f)];
         var sessionId = await CreateSessionAsync();
         var model = new FakeChatModel("ok");
@@ -133,12 +133,12 @@ public sealed class ChatServiceTests : IDisposable
         await CollectAsync(service.AskAsync(sessionId, "Welche Fraktionen gibt es?", CancellationToken.None));
         Assert.Empty(model.RewritePrompts); // first question: nothing to resolve, no extra model call
 
-        model.RewriteReply = "Suchanfrage: „Welche Fraktionen gibt es in Cove und Conflux?“\nErklärung: …";
-        await CollectAsync(service.AskAsync(sessionId, "Was ist mit Cove und Conflux?", CancellationToken.None));
+        model.RewriteReply = "Suchanfrage: „Welche Fraktionen gibt es in Bay und Starspire?“\nErklärung: …";
+        await CollectAsync(service.AskAsync(sessionId, "Was ist mit Bay und Starspire?", CancellationToken.None));
 
         // The rewritten query and the question as asked are both searched.
-        Assert.Equal(["Welche Fraktionen gibt es in Cove und Conflux?", "Was ist mit Cove und Conflux?"], _embeddings.Inputs[^2..]);
-        Assert.Equal("Was ist mit Cove und Conflux?", model.LastPrompt![^1].Content);
+        Assert.Equal(["Welche Fraktionen gibt es in Bay und Starspire?", "Was ist mit Bay und Starspire?"], _embeddings.Inputs[^2..]);
+        Assert.Equal("Was ist mit Bay und Starspire?", model.LastPrompt![^1].Content);
         var rewriteInput = Assert.Single(model.RewritePrompts)[^1].Content;
         Assert.Contains("- Welche Fraktionen gibt es?", rewriteInput, StringComparison.Ordinal);
         Assert.DoesNotContain("ok", rewriteInput, StringComparison.Ordinal); // previous answers are not passed on

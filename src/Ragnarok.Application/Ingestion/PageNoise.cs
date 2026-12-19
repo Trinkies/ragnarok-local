@@ -13,7 +13,7 @@ namespace Ragnarok.Application.Ingestion;
 /// "[Gold]", so the model reads them as a symbol instead of broken markup.</item>
 /// <item>Words hyphenated at a line break are joined ("Kom-" / "mando" → "Kommando"). Narrow rulebook columns
 /// break every few lines; the halves match neither a keyword nor the meaning of the word. Only a lower-case rest
-/// is joined: an upper-case one may be the second noun of a compound ("Inferno-" / "Fraktion"), but just as
+/// is joined: an upper-case one may be the second noun of a compound ("Moorbund-" / "Fraktion"), but just as
 /// often belongs to another text block that pdftotext put on the next line.</item>
 /// </list>
 /// </summary>

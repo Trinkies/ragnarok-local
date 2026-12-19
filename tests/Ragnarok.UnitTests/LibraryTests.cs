@@ -117,16 +117,16 @@ public sealed class LibraryTests : IDisposable
     [Fact]
     public async Task Glossary_IsNormalizedListedAndRemovable_UnknownLibraryRejected()
     {
-        var library = await CreateLibraryAsync("HoMM");
+        var library = await CreateLibraryAsync("Kronenfeld");
 
-        var set = await Libraries().SetGlossaryAsync(library, " Rampart =Schutzwall\r\n\nCove, Buchten\nnur ein Begriff ", CancellationToken.None);
+        var set = await Libraries().SetGlossaryAsync(library, " Emberwatch =Glutwacht\r\n\nBay, Buchten\nnur ein Begriff ", CancellationToken.None);
         var listed = Assert.Single(await Libraries().ListAsync(CancellationToken.None)).Glossary;
         var unknown = await Libraries().SetGlossaryAsync(Guid.NewGuid(), "a = b", CancellationToken.None);
         var tooLong = await Libraries().SetGlossaryAsync(library, string.Concat(Enumerable.Repeat("Begriff = Wort\n", 400)), CancellationToken.None);
         await Libraries().SetGlossaryAsync(library, "  ", CancellationToken.None);
 
         Assert.Equal(LibraryOutcome.Updated, set.Outcome);
-        Assert.Equal("Rampart = Schutzwall\nCove = Buchten", listed);
+        Assert.Equal("Emberwatch = Glutwacht\nBay = Buchten", listed);
         Assert.Equal(LibraryOutcome.NotFound, unknown.Outcome);
         Assert.Equal(LibraryOutcome.TooLong, tooLong.Outcome);
         Assert.Null(Assert.Single(await Libraries().ListAsync(CancellationToken.None)).Glossary);
@@ -135,18 +135,18 @@ public sealed class LibraryTests : IDisposable
     [Fact]
     public async Task Ask_InLibraryWithGlossary_SearchesBothNames_AndTellsTheModel()
     {
-        // Real case: "Rampart", "Cove", "Conflux" (English edition) against German booklets (Schutzwall, Buchten, Konflux).
-        var library = await CreateLibraryAsync("HoMM");
-        await Libraries().SetGlossaryAsync(library, "Rampart = Schutzwall\nCove = Buchten\nInferno = Inferno-Erweiterung", CancellationToken.None);
-        _vectors.Hits = [Hit(await AddDocumentAsync(library), "Schutzwall-Erweiterung", 0.9f)];
+        // Real case: English names in questions against German booklets (names here made up).
+        var library = await CreateLibraryAsync("Kronenfeld");
+        await Libraries().SetGlossaryAsync(library, "Emberwatch = Glutwacht\nBay = Buchten\nMoorbund = Moorbund-Erweiterung", CancellationToken.None);
+        _vectors.Hits = [Hit(await AddDocumentAsync(library), "Glutwacht-Erweiterung", 0.9f)];
         var sessionId = await Sessions().CreateAsync(library, CancellationToken.None);
 
-        await AskAsync(sessionId, "Was ist die Rampart-Fraktion?");
+        await AskAsync(sessionId, "Was ist die Emberwatch-Fraktion?");
 
-        Assert.Equal("Was ist die Rampart-Fraktion? (Schutzwall)", _embeddings.Inputs[^1]);
-        Assert.Contains("- Rampart = Schutzwall", _model.LastPrompt![0].Content, StringComparison.Ordinal);
+        Assert.Equal("Was ist die Emberwatch-Fraktion? (Glutwacht)", _embeddings.Inputs[^1]);
+        Assert.Contains("- Emberwatch = Glutwacht", _model.LastPrompt![0].Content, StringComparison.Ordinal);
         Assert.DoesNotContain("Buchten", _model.LastPrompt![0].Content, StringComparison.Ordinal);
-        Assert.Equal("Was ist die Rampart-Fraktion?", _model.LastPrompt![^1].Content);
+        Assert.Equal("Was ist die Emberwatch-Fraktion?", _model.LastPrompt![^1].Content);
     }
 
     [Fact]

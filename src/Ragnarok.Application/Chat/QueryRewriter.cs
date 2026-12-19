@@ -5,9 +5,9 @@ namespace Ragnarok.Application.Chat;
 
 /// <summary>
 /// Turns a follow-up question into a standalone search query. The search sees only the text it is given:
-/// "Was ist mit Cove und Conflux?" after "Welche Fraktionen gibt es?" finds nothing about factions.
+/// "Was ist mit Bay und Starspire?" after "Welche Fraktionen gibt es?" finds nothing about factions.
 /// The local chat model rewrites it from the previous questions ("Welche Fraktionen gibt es in den
-/// Erweiterungen Cove und Conflux?"); the answer is still generated for the original question.
+/// Erweiterungen Bay und Starspire?"); the answer is still generated for the original question.
 /// Previous answers are not given to the rewriter: a wrong answer must not steer the next search.
 /// </summary>
 public static class QueryRewriter

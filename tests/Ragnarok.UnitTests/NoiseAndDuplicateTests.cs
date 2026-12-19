@@ -49,7 +49,7 @@ public sealed class PageNoiseTests
 
     [Theory]
     [InlineData("Ein-\nund Ausgang")]                       // the hyphen stands for "-gang"
-    [InlineData("Enthält die Inferno-\nFraktion: Dämonen")] // upper case: maybe a compound, maybe another block
+    [InlineData("Enthält die Moorbund-\nFraktion: Dämonen")] // upper case: maybe a compound, maybe another block
     [InlineData("Der Kraftfeld-\nein Zauber")]              // a word of its own, from the next text block
     [InlineData("Bau-, Bevölkerungs- oder\nZauberbuchmarker")]
     [InlineData("Seite 3 -\nweiter")]
@@ -72,8 +72,8 @@ public sealed class NearDuplicatesTests
         var hits = new[]
         {
             Hit("FESTUNG › ALLIANZMODUS\n" + Boilerplate, 0.62f),
-            Hit("KONFLUX › ALLIANZMODUS\n" + Boilerplate, 0.62f),
-            Hit("ANLEITUNG › ERWEITERUNGEN\nDie Erweiterungen bringen neue Fraktionen: Inferno, Schutzwall, Buchten und Konflux.", 0.61f),
+            Hit("STERNENTURM › ALLIANZMODUS\n" + Boilerplate, 0.62f),
+            Hit("ANLEITUNG › ERWEITERUNGEN\nDie Erweiterungen bringen neue Fraktionen: Moorbund, Glutwacht, Buchten und Sternenturm.", 0.61f),
             Hit("BURG › ALLIANZMODUS\n" + Boilerplate.Replace("2 Fraktionen zu bilden", "2 Fraktionen zu bilden (siehe S. 4)", StringComparison.Ordinal), 0.60f),
         };
 
@@ -122,9 +122,9 @@ public sealed class QueryRewriterTests
     }
 
     [Theory]
-    [InlineData("Welche Fraktionen gibt es in Cove?", "Welche Fraktionen gibt es in Cove?")]
-    [InlineData("  \"Fraktionen in Conflux\"  ", "Fraktionen in Conflux")]
-    [InlineData("Query: Fraktionen in Conflux\nThis resolves 'it'.", "Fraktionen in Conflux")]
+    [InlineData("Welche Fraktionen gibt es in Bay?", "Welche Fraktionen gibt es in Bay?")]
+    [InlineData("  \"Fraktionen in Starspire\"  ", "Fraktionen in Starspire")]
+    [InlineData("Query: Fraktionen in Starspire\nThis resolves 'it'.", "Fraktionen in Starspire")]
     [InlineData("", "Original?")]
     [InlineData("Dazu finde ich in den hochgeladenen Dokumenten keine Information.", "Original?")]
     public void ParseReply_ExtractsTheQueryOrFallsBack(string reply, string expected) =>
@@ -175,26 +175,26 @@ public sealed class GlossaryTests
     [Fact]
     public void Parse_AcceptsEqualsCommaAndSemicolon_IgnoresSingleTerms()
     {
-        var groups = Ragnarok.Domain.Glossary.Parse("Rampart = Schutzwall\nCove, Buchten; Bucht\n\nKonflux\nconflux = Konflux");
+        var groups = Ragnarok.Domain.Glossary.Parse("Emberwatch = Glutwacht\nBay, Buchten; Bucht\n\nSternenturm\nstarspire = Sternenturm");
 
         Assert.Equal(3, groups.Count);
-        Assert.Equal(["Cove", "Buchten", "Bucht"], groups[1]);
-        Assert.Equal(["conflux", "Konflux"], groups[2]);
+        Assert.Equal(["Bay", "Buchten", "Bucht"], groups[1]);
+        Assert.Equal(["starspire", "Sternenturm"], groups[2]);
     }
 
     [Fact]
     public void Expand_AddsTheOtherTermsOfNamedGroups_WholeWordsOnly()
     {
-        var groups = Ragnarok.Domain.Glossary.Parse("Cove = Buchten\nConflux = Konflux\nRampart = Schutzwall");
+        var groups = Ragnarok.Domain.Glossary.Parse("Bay = Buchten\nStarspire = Sternenturm\nEmberwatch = Glutwacht");
 
-        var (query, matched) = GlossaryExpansion.Expand("Was ist mit cove und Conflux?", groups);
-        var (unchanged, none) = GlossaryExpansion.Expand("Was ist ein Covenant?", groups);
-        var (already, _) = GlossaryExpansion.Expand("Rampart oder Schutzwall?", groups);
+        var (query, matched) = GlossaryExpansion.Expand("Was ist mit bay und Starspire?", groups);
+        var (unchanged, none) = GlossaryExpansion.Expand("Was ist ein Bayonet?", groups);
+        var (already, _) = GlossaryExpansion.Expand("Emberwatch oder Glutwacht?", groups);
 
-        Assert.Equal("Was ist mit cove und Conflux? (Buchten, Konflux)", query);
+        Assert.Equal("Was ist mit bay und Starspire? (Buchten, Sternenturm)", query);
         Assert.Equal(2, matched.Count);
-        Assert.Equal("Was ist ein Covenant?", unchanged);
+        Assert.Equal("Was ist ein Bayonet?", unchanged);
         Assert.Empty(none);
-        Assert.Equal("Rampart oder Schutzwall?", already);
+        Assert.Equal("Emberwatch oder Glutwacht?", already);
     }
 }

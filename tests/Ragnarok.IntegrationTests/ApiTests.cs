@@ -107,13 +107,13 @@ public sealed class ApiTests : IClassFixture<WebAppFactory>, IDisposable
         using var client = _factory.CreateClient();
         var libraryId = await CreateLibraryAsync(client);
 
-        var set = await client.PutAsJsonAsync(U($"/api/libraries/{libraryId}/glossary"), new { glossary = "Rampart = Schutzwall" });
+        var set = await client.PutAsJsonAsync(U($"/api/libraries/{libraryId}/glossary"), new { glossary = "Emberwatch = Glutwacht" });
         var unknown = await client.PutAsJsonAsync(U($"/api/libraries/{Guid.NewGuid()}/glossary"), new { glossary = "a = b" });
         var listed = await client.GetStringAsync(U("/api/libraries"));
 
         Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
-        Assert.Contains("\"glossary\":\"Rampart = Schutzwall\"", listed, StringComparison.Ordinal);
+        Assert.Contains("\"glossary\":\"Emberwatch = Glutwacht\"", listed, StringComparison.Ordinal);
     }
 
     [Fact]

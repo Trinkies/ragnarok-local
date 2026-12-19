@@ -4,7 +4,7 @@ using Ragnarok.Domain;
 
 namespace Ragnarok.Application.Libraries;
 
-/// <param name="Glossary">Terms that mean the same, one group per line ("Rampart = Schutzwall"); null: none.</param>
+/// <param name="Glossary">Terms that mean the same, one group per line ("Emberwatch = Glutwacht"); null: none.</param>
 public sealed record LibraryDto(Guid Id, string Name, int DocumentCount, string? Glossary = null);
 
 public enum LibraryOutcome
@@ -92,7 +92,7 @@ public sealed class LibraryService(IAppDbContextFactory dbFactory, TimeProvider 
 
     /// <summary>
     /// Replaces the glossary of a library. The search adds the other terms of a group to a question that
-    /// names one of them, so "Rampart" also finds "Schutzwall". Empty text removes the glossary.
+    /// names one of them, so "Emberwatch" also finds "Glutwacht". Empty text removes the glossary.
     /// </summary>
     public async Task<LibraryResult> SetGlossaryAsync(Guid libraryId, string? glossary, CancellationToken ct)
     {
