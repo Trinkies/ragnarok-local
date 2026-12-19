@@ -75,6 +75,14 @@ public sealed class ChatService(
             found = Combine(found, await RetrieveAsync(translatedQuery, scope, mode, ct));
         }
 
+        // Only with the reranker: its scores keep the list question from adding loosely related chunks.
+        var listQuestion = reranker is null ? null : CountQuestion.AsListQuestion(rewritten);
+        if (listQuestion is not null)
+        {
+            var (listQuery, _) = GlossaryExpansion.Expand(listQuestion, groups);
+            found = Combine(found, await RetrieveAsync(listQuery, scope, mode, ct));
+        }
+
         var hits = Diverse(found.Hits);
         hits = await ExpandSectionsAsync(hits, ct);
         var contextHits = ContextBudget.SelectHits(hits, _options.MaxContextChars * 2 / 3);
