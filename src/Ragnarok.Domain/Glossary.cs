@@ -1,8 +1,8 @@
 namespace Ragnarok.Domain;
 
 /// <summary>
-/// Terms that mean the same in one library, one group per line: "Rampart = Schutzwall" or
-/// "Cove, Buchten". People ask with the names they know (often the English edition), the documents use
+/// Terms that mean the same in one library, one group per line: "Emberwatch = Glutwacht" or
+/// "Bay, Buchten". People ask with the names they know (often the English edition), the documents use
 /// others (the German edition); the search finds both once the group is known.
 /// </summary>
 public static class Glossary

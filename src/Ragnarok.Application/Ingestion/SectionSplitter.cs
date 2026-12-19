@@ -79,7 +79,7 @@ public static partial class SectionSplitter
     /// <summary>
     /// <see cref="IsHeading"/>, and also:
     /// <list type="bullet">
-    /// <item>it does not stand inside a list. A label such as an expansion marker ("FESTUNG-ERWEITERUNG") placed
+    /// <item>it does not stand inside a list. A label such as an expansion marker ("KÜSTEN-ERWEITERUNG") placed
     /// between two items of one list would cut the list in two sections, and the second half would no longer
     /// be found with the first.</item>
     /// <item>for a numbered line: the next line does not continue it. Rulebooks number their setup steps ("2. Wählt

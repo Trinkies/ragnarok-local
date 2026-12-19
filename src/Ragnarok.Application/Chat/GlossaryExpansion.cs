@@ -4,7 +4,7 @@ namespace Ragnarok.Application.Chat;
 
 /// <summary>
 /// Adds the other terms of a glossary group to a search query that names one of them:
-/// "Was ist mit Rampart?" is searched as "Was ist mit Rampart? (Schutzwall)". Embeddings of a German
+/// "Was ist mit Emberwatch?" is searched as "Was ist mit Emberwatch? (Glutwacht)". Embeddings of a German
 /// booklet hardly match the English name, and the keyword search cannot match it at all.
 /// </summary>
 public static class GlossaryExpansion
@@ -21,7 +21,7 @@ public static class GlossaryExpansion
             : ($"{query} ({string.Join(", ", additions)})", matched);
     }
 
-    /// <summary>Whole words only and ignoring case: "Cove" must not match "Covenant".</summary>
+    /// <summary>Whole words only and ignoring case: "Bay" must not match "Bayonet".</summary>
     private static bool Contains(string text, string term) =>
         Regex.IsMatch(text, $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(term)}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 }

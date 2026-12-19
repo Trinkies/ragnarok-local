@@ -318,7 +318,7 @@ public class ColumnLayoutTests
         // Real case (shape only, text made up): a few left lines end one or two characters before the right column,
         // one right line starts a character early and the page number sits between the columns. No stretch of two
         // positions was blank on the most lines, so the gutter fell back to a wide stretch that those lines crossed:
-        // they stayed whole and mixed both columns ("… Trolls get to Throw      realm of Jotunheim …").
+        // they stayed whole and mixed both columns (two descriptions in one line).
         var lines = new List<string>
         {
             "DIE GEGNER DIESER ERWEITERUNG UND IHRE BESONDEREN FÄHIGKEITEN IM KAMPF",

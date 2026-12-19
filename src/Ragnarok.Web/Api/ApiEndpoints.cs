@@ -64,7 +64,7 @@ public static class ApiEndpoints
         libraries.MapPost("/", CreateLibraryAsync).WithSummary("Creates a library.");
         libraries.MapDelete("/{id:guid}", DeleteLibraryAsync).WithSummary("Deletes an empty library.");
         libraries.MapPut("/{id:guid}/glossary", SetGlossaryAsync)
-            .WithSummary("Sets terms that mean the same in this library, one group per line (\"Rampart = Schutzwall\"); empty removes them.");
+            .WithSummary("Sets terms that mean the same in this library, one group per line (\"Emberwatch = Glutwacht\"); empty removes them.");
 
         var documents = api.MapGroup("/documents").WithTags("Documents");
         documents.MapGet("/", (DocumentService service, Guid? libraryId, CancellationToken ct) => service.ListAsync(libraryId, ct))
