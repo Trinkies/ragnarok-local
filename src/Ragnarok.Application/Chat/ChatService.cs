@@ -57,22 +57,25 @@ public sealed class ChatService(
         var groups = Glossary.Parse(glossary);
         var rewritten = await SearchQueryAsync(history, question, ct);
         var (searchQuery, terms) = GlossaryExpansion.Expand(rewritten, groups);
-        var (hits, reranked) = await RetrieveAsync(searchQuery, scope, mode, ct);
+        var found = await RetrieveAsync(searchQuery, scope, mode, ct);
         if (rewritten != question)
         {
             // A small model sometimes carries the topic of earlier questions into a question that needed no
             // rewriting ("Wie sieht eine Spielrunde aus?" after questions about factions). Searching the question
             // as asked as well keeps its own hits in the context; the rewrite still adds what the question left open.
             var (asked, askedTerms) = GlossaryExpansion.Expand(question, groups);
-            var (askedHits, askedReranked) = await RetrieveAsync(asked, scope, mode, ct);
-
-            // Reranker scores mean the same for both queries, so the better one decides; search scores do not.
-            hits = Diverse(reranked && askedReranked
-                ? Reranking.MergeByScore(hits, askedHits)
-                : HybridRanker.MergeQueries(hits, askedHits));
+            found = Combine(found, await RetrieveAsync(asked, scope, mode, ct));
             terms = [.. terms, .. askedTerms.Where(g => !terms.Any(t => t.SequenceEqual(g)))];
         }
 
+        var translated = await TranslateAsync(rewritten, found.Hits, ct);
+        if (translated is not null)
+        {
+            var (translatedQuery, _) = GlossaryExpansion.Expand(translated, groups);
+            found = Combine(found, await RetrieveAsync(translatedQuery, scope, mode, ct));
+        }
+
+        var hits = Diverse(found.Hits);
         hits = await ExpandSectionsAsync(hits, ct);
         var contextHits = ContextBudget.SelectHits(hits, _options.MaxContextChars * 2 / 3);
         var sources = contextHits
@@ -150,6 +153,60 @@ public sealed class ChatService(
         return result.Where(h => !covered.Contains((h.Payload.DocumentId, h.Payload.ChunkIndex))).ToList();
     }
 
+    /// <summary>
+    /// Merges the hits of two wordings of one question (rewritten, as asked, translated).
+    /// </summary>
+    private static (IReadOnlyList<SearchHit> Hits, Rerank Reranked) Combine(
+        (IReadOnlyList<SearchHit> Hits, Rerank Reranked) first, (IReadOnlyList<SearchHit> Hits, Rerank Reranked) second) =>
+        (first.Reranked, second.Reranked) switch
+        {
+            // Reranker scores mean the same for every wording, so the better one decides; search scores do not.
+            (Rerank.Done, Rerank.Done) => (Reranking.MergeByScore(first.Hits, second.Hits), Rerank.Done),
+
+            // The reranker found nothing related to one wording ("Ich dachte, es sind 10"): its search order
+            // would only add unrelated chunks with scores of another scale.
+            (Rerank.Done, Rerank.NothingRelated) => first,
+            (Rerank.NothingRelated, Rerank.Done) => second,
+            _ => (HybridRanker.MergeQueries(first.Hits, second.Hits), Rerank.Off),
+        };
+
+    /// <summary>
+    /// The query in the language of the documents the search found, when the question is written in another
+    /// language (see <see cref="QueryTranslator"/>); null when both agree, either is unknown, or translating fails.
+    /// </summary>
+    private async Task<string?> TranslateAsync(string query, IReadOnlyList<SearchHit> hits, CancellationToken ct)
+    {
+        if (!_options.TranslateQueries || hits.Count == 0)
+        {
+            return null;
+        }
+
+        var asked = TextLanguage.Detect(query);
+        var documents = TextLanguage.Detect(string.Join('\n', hits.Take(5).Select(h => h.Payload.Text)));
+        if (asked is null || documents is null || asked == documents)
+        {
+            return null;
+        }
+
+        try
+        {
+            var reply = new StringBuilder();
+            await foreach (var token in chatModel.StreamAsync(QueryTranslator.BuildPrompt(query, documents), ct))
+            {
+                reply.Append(token);
+            }
+
+            var translated = QueryTranslator.ParseReply(reply.ToString(), query);
+            logger.LogInformation("Query {Query} ({Asked}) also searched in {Documents} as {Translated}", query, asked, documents, translated);
+            return translated;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Translating the query failed, searching in its own language only");
+            return null;
+        }
+    }
+
     /// <summary>Publication dates of the documents behind the hits; documents without a date are left out.</summary>
     private async Task<IReadOnlyDictionary<Guid, DateOnly>> PublishedAsync(IReadOnlyList<SearchHit> hits, CancellationToken ct)
     {
@@ -206,19 +263,19 @@ public sealed class ChatService(
 
     /// <param name="scope">Documents of the conversation's library; null searches all documents.</param>
     /// <param name="mode">Hybrid (default), semantic only or keyword only, chosen per conversation.</param>
-    /// <returns>The hits, and whether the reranker scored them (their scores are then the reranker's).</returns>
-    private async Task<(IReadOnlyList<SearchHit> Hits, bool Reranked)> RetrieveAsync(
+    /// <returns>The hits, and what the reranker made of them (after <see cref="Rerank.Done"/> their scores are the reranker's).</returns>
+    private async Task<(IReadOnlyList<SearchHit> Hits, Rerank Reranked)> RetrieveAsync(
         string question, IReadOnlyCollection<Guid>? scope, SearchMode mode, CancellationToken ct)
     {
         if (scope is { Count: 0 })
         {
-            return ([], false); // library without documents: the prompt makes the model decline
+            return ([], Rerank.Off); // library without documents: the prompt makes the model decline
         }
 
         if (mode == SearchMode.Keyword)
         {
             // No topic cut-off here: keyword scores have no common scale. The user chose exact terms.
-            return (Diverse(NearDuplicates.Remove(await KeywordSearchAsync(question, scope, ct))), false);
+            return (Diverse(NearDuplicates.Remove(await KeywordSearchAsync(question, scope, ct))), Rerank.Off);
         }
 
         IReadOnlyList<SearchHit> semantic;
@@ -234,7 +291,7 @@ public sealed class ChatService(
             // Without retrieval the prompt tells the model it has no sources, so it declines
             // instead of hallucinating. The user still gets an answer instead of an error page.
             logger.LogError(ex, "Retrieval failed, answering without sources");
-            return ([], false);
+            return ([], Rerank.Off);
         }
 
         if (mode == SearchMode.Semantic || semantic.Count == 0)
@@ -255,18 +312,18 @@ public sealed class ChatService(
     /// Falls back to <paramref name="found"/> if the reranker fails or rates every candidate as unrelated.
     /// </summary>
     /// <param name="candidates">Candidate lists in order of trust; the reranker scores the first <see cref="RagOptions.RerankCandidates"/>.</param>
-    private async Task<(IReadOnlyList<SearchHit> Hits, bool Reranked)> RerankAsync(
+    private async Task<(IReadOnlyList<SearchHit> Hits, Rerank Reranked)> RerankAsync(
         string query, IReadOnlyList<SearchHit> found, IReadOnlyList<SearchHit>[] candidates, CancellationToken ct)
     {
         if (reranker is null || _options.RerankCandidates <= 0)
         {
-            return (found, false);
+            return (found, Rerank.Off);
         }
 
         var pool = Reranking.Pool(_options.RerankCandidates, candidates);
         if (pool.Count == 0)
         {
-            return (found, false);
+            return (found, Rerank.Off);
         }
 
         try
@@ -276,16 +333,34 @@ public sealed class ChatService(
             if (ranked.Count == 0)
             {
                 logger.LogInformation("Reranker rated all {Count} candidates below {MinScore}, using the search order", pool.Count, _options.RerankMinScore);
-                return (found, false);
+                return (found, Rerank.NothingRelated);
             }
 
-            return (ranked, true);
+            logger.LogInformation(
+                "Reranked {Count} candidates for {Query}: {Top}",
+                pool.Count,
+                query,
+                string.Join(", ", ranked.Take(_options.TopK).Select(h => $"{h.Payload.FileName} p.{h.Payload.PageNumber} {h.Score:0.00}")));
+            return (ranked, Rerank.Done);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Reranking failed, using the search order");
-            return (found, false);
+            return (found, Rerank.Off);
         }
+    }
+
+    /// <summary>What the reranker did with one query's hits.</summary>
+    private enum Rerank
+    {
+        /// <summary>Not configured, failed or not applicable: the hits keep their search order and scores.</summary>
+        Off,
+
+        /// <summary>The hits are ordered by reranker score.</summary>
+        Done,
+
+        /// <summary>The reranker rated every candidate below the minimum; the hits are the search order.</summary>
+        NothingRelated,
     }
 
     /// <summary>

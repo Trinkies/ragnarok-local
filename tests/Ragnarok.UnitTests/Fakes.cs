@@ -155,6 +155,12 @@ internal sealed class FakeChatModel(params string[] tokens) : IChatModel
 
     public bool FailRewrite { get; set; }
 
+    /// <summary>Prompts of query translation calls; they do not change <see cref="LastPrompt"/>.</summary>
+    public List<IReadOnlyList<PromptMessage>> TranslatePrompts { get; } = [];
+
+    /// <summary>Reply to a translation call; null echoes the query (nothing to translate).</summary>
+    public string? TranslateReply { get; set; }
+
     public async IAsyncEnumerable<string> StreamAsync(
         IReadOnlyList<PromptMessage> messages, [EnumeratorCancellation] CancellationToken ct)
     {
@@ -168,6 +174,14 @@ internal sealed class FakeChatModel(params string[] tokens) : IChatModel
 
             await Task.Yield();
             yield return RewriteReply ?? messages[^1].Content.Split("Follow-up question: ")[^1];
+            yield break;
+        }
+
+        if (messages[0].Content == QueryTranslator.Instructions)
+        {
+            TranslatePrompts.Add(messages);
+            await Task.Yield();
+            yield return TranslateReply ?? messages[^1].Content.Split("Query: ")[^1];
             yield break;
         }
 

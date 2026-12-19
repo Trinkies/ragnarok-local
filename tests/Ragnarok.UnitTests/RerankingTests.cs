@@ -115,6 +115,43 @@ public sealed class RerankingTests : IDisposable
     }
 
     [Fact]
+    public async Task AskAsync_FollowUp_WordingWithNothingRelated_AddsNoHitsInSearchOrder()
+    {
+        // Real case: "Ich dachte, es sind 10 mit den Erweiterungen" had no related chunk; its search order (cosine
+        // scores 0,5–0,6) was fused with the re-ranked hits of the rewritten query and put a table of contents first.
+        const string rewritten = "Wie viele Fraktionen gibt es mit allen Erweiterungen?";
+        const string asked = "Ich dachte es sind 10";
+        _vectors.Hits = [Hit("Inhaltsverzeichnis", 0.61f), Hit("Erweiterungen mit neuen Fraktionen", 0.55f)];
+        var reranker = new FakeReranker(new Dictionary<string, float>())
+        {
+            ByQuery = (query, passage) => (query, passage) switch
+            {
+                (rewritten, "Erweiterungen mit neuen Fraktionen") => 0.55f,
+                _ => 0.01f,
+            },
+        };
+        var model = new FakeChatModel("ok");
+        var service = new ChatService(
+            _db, _embeddings, _vectors, model,
+            Microsoft.Extensions.Options.Options.Create(new RagOptions { ExpandSections = 0 }),
+            TimeProvider.System, NullLogger<ChatService>.Instance, reranker);
+        var sessionId = await new ChatSessionService(_db, TimeProvider.System).CreateAsync(CancellationToken.None);
+        await foreach (var _ in service.AskAsync(sessionId, "Wie viele Fraktionen gibt es?", CancellationToken.None))
+        {
+        }
+
+        model.RewriteReply = rewritten;
+        var events = new List<ChatEvent>();
+        await foreach (var e in service.AskAsync(sessionId, asked, CancellationToken.None))
+        {
+            events.Add(e);
+        }
+
+        var source = Assert.Single(Assert.IsType<SourcesFound>(events[0]).Sources);
+        Assert.Equal("Erweiterungen mit neuen Fraktionen", source.Excerpt);
+    }
+
+    [Fact]
     public void MergeByScore_KeepsEachChunkOnceWithItsBetterScore()
     {
         var a = Hit("A", 0.2f);
