@@ -150,6 +150,8 @@ ollama pull qwen2.5:7b
 docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml up -d web
 ```
 
+Denkende Modelle (qwen3, gpt-oss …) überlegen vor jeder Antwort, auch beim Umformulieren und Übersetzen der Suchanfrage. Das kostet viel Zeit; `CHAT_THINK=false` in `.env` (`Ollama:Think`) schaltet es ab. Leer gilt die Voreinstellung des Modells; für Modelle ohne Denkmodus leer lassen.
+
 Ohne Docker (`dotnet run`) gilt `Ollama:ChatModel` / `Ollama:EmbeddingModel` in `appsettings.json` oder die Umgebungsvariablen `Ollama__ChatModel` / `Ollama__EmbeddingModel`.
 
 **Chat-Modell:** Ein Wechsel wirkt sofort bei der nächsten Frage; Dokumente müssen nicht neu eingelesen werden. Größere Modelle halten sich besser an die Regeln (zitieren, nur aus den Quellen antworten) und ziehen aus mehreren Abschnitten die richtige Schlussfolgerung, z. B. das späteste Datum. Richtwerte (Download-Größe ≈ benötigter Grafikspeicher plus Kontext):

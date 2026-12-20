@@ -37,6 +37,29 @@ public class OllamaClientTests
         Assert.Equal("/api/chat", request.Path);
         Assert.Contains("\"num_ctx\":8192", request.Body, StringComparison.Ordinal);
         Assert.Contains("\"stream\":true", request.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("think", request.Body, StringComparison.Ordinal); // model default unless configured
+    }
+
+    [Fact]
+    public async Task StreamAsync_ThinkOff_AsksForNoReasoning_AndSkipsThinkingTokens()
+    {
+        const string ndjson = """
+            {"message":{"role":"assistant","content":"","thinking":"Hmm"},"done":false}
+            {"message":{"role":"assistant","content":"Ja"},"done":true}
+            """;
+        var handler = new StubHttpHandler(_ => StubHttpHandler.Json(ndjson));
+        var client = new OllamaClient(
+            new HttpClient(handler) { BaseAddress = new Uri("http://ollama:11434/") },
+            MsOptions.Create(new OllamaOptions { Think = false }));
+
+        var tokens = new List<string>();
+        await foreach (var token in client.StreamAsync([PromptMessage.User("Hi")], CancellationToken.None))
+        {
+            tokens.Add(token);
+        }
+
+        Assert.Equal(new[] { "Ja" }, tokens);
+        Assert.Contains("\"think\":false", handler.Requests[0].Body, StringComparison.Ordinal);
     }
 
     [Fact]

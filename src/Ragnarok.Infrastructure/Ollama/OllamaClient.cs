@@ -26,6 +26,12 @@ public sealed class OllamaOptions
 
     public double Temperature { get; set; } = 0.2;
 
+    /// <summary>
+    /// Reasoning of thinking models (qwen3, gpt-oss, …). Null = the model's default; false turns it off, which makes
+    /// such a model answer much sooner (the reasoning is not shown anyway). Leave it null for models without thinking.
+    /// </summary>
+    public bool? Think { get; set; }
+
     /// <summary>Prefix for search queries. Null = automatic (task prefixes for nomic-embed-text, none otherwise).</summary>
     public string? QueryPrefix { get; set; }
 
@@ -82,7 +88,8 @@ public sealed class OllamaClient(HttpClient http, IOptions<OllamaOptions> option
             _options.ChatModel,
             messages.Select(m => new ChatMessageDto(m.Role, m.Content)).ToList(),
             Stream: true,
-            new ChatRequestOptions(_options.NumCtx, _options.Temperature));
+            new ChatRequestOptions(_options.NumCtx, _options.Temperature),
+            _options.Think);
 
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/chat")
         {
@@ -154,7 +161,8 @@ public sealed class OllamaClient(HttpClient http, IOptions<OllamaOptions> option
 
     private sealed record EmbedResponse(float[][]? Embeddings);
 
-    private sealed record ChatRequest(string Model, IReadOnlyList<ChatMessageDto> Messages, bool Stream, ChatRequestOptions Options);
+    private sealed record ChatRequest(
+        string Model, IReadOnlyList<ChatMessageDto> Messages, bool Stream, ChatRequestOptions Options, bool? Think);
 
     private sealed record ChatMessageDto(string Role, string Content);
 
