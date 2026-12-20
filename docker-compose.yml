@@ -13,6 +13,8 @@ services:
     environment:
       Ollama__BaseUrl: http://ollama:11434
       Ollama__ChatModel: ${CHAT_MODEL:-llama3.2}
+      # Thinking models (qwen3, gpt-oss): CHAT_THINK=false answers sooner; empty = the model's default.
+      Ollama__Think: ${CHAT_THINK:-}
       Ollama__EmbeddingModel: ${EMBEDDING_MODEL:-bge-m3}
       Qdrant__BaseUrl: http://qdrant:6333
       Ocr__PaddleOcrUrl: http://paddleocr:8866
