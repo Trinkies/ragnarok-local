@@ -60,8 +60,10 @@ public sealed class RagOptions
     /// <summary>
     /// How many of the best hits are joined with the neighbouring chunks of their section (0 = off), so a list
     /// that runs over several chunks reaches the model in one piece. See <see cref="Chat.SectionExpansion"/>.
+    /// Three, because a list often runs over two pages (two sections): with two, the third hit, the second page,
+    /// came as a single chunk and its later entries were missing.
     /// </summary>
-    public int ExpandSections { get; set; } = 2;
+    public int ExpandSections { get; set; } = 3;
 
     /// <summary>Longest text of a joined section, in characters.</summary>
     public int MaxSectionChars { get; set; } = 3000;

@@ -14,7 +14,7 @@ public sealed record Section(string? Heading, string Text);
 public static partial class SectionSplitter
 {
     /// <summary>Part of the embedding fingerprint: bump when chunk boundaries or headers change, so documents are re-indexed.</summary>
-    public const int Version = 5;
+    public const int Version = 6;
 
     private const int MaxHeadingLength = 90;
     private const int MaxHeadingWords = 8;
@@ -35,7 +35,7 @@ public static partial class SectionSplitter
         var lines = Lines(pageText);
         for (var i = 0; i < lines.Length; i++)
         {
-            if (IsHeadingAt(lines, i))
+            if (IsHeadingAt(lines, i) || IsPageTitleAt(lines, i))
             {
                 Flush();
                 heading = lines[i].Trim();
@@ -65,7 +65,7 @@ public static partial class SectionSplitter
         var lines = Lines(pageText);
         for (var i = lines.Length - 1; i >= 0; i--)
         {
-            if (IsHeadingAt(lines, i))
+            if (IsHeadingAt(lines, i) || IsPageTitleAt(lines, i))
             {
                 return lines[i].Trim();
             }
@@ -73,6 +73,31 @@ public static partial class SectionSplitter
 
         return carriedHeading;
     }
+
+    /// <summary>
+    /// A short title in normal case ("Zugreihenfolge", "Magische Quelle") as the first line of a page, followed by a
+    /// blank line. Such titles are not headings elsewhere (a line like that inside the text is usually a label), but
+    /// at the top of a page they start a new topic. Without this the page inherited the last heading of the page
+    /// before, often a box label from its other column, and that wrong heading led the search and the answer astray.
+    /// </summary>
+    private static bool IsPageTitleAt(string[] lines, int index)
+    {
+        var first = Array.FindIndex(lines, l => !string.IsNullOrWhiteSpace(l));
+        if (index != first || index + 2 >= lines.Length || !string.IsNullOrWhiteSpace(lines[index + 1]))
+        {
+            return false;
+        }
+
+        var line = lines[index].Trim();
+        return line.Length <= MaxPageTitleLength && PageTitle().IsMatch(line)
+            && lines.Skip(index + 2).Any(l => l.Any(char.IsLetter));
+    }
+
+    private const int MaxPageTitleLength = 40;
+
+    /// <summary>One to four words, the first capitalised, no digits and no punctuation at the end.</summary>
+    [GeneratedRegex(@"^\p{Lu}[\p{L}’'\-]*( [\p{L}’'\-]+){0,3}$")]
+    private static partial Regex PageTitle();
 
     private static string[] Lines(string pageText) => pageText.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
 

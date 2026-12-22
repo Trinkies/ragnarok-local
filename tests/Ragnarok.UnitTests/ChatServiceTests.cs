@@ -205,6 +205,30 @@ public sealed class ChatServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AskAsync_ThirdBestHit_IsJoinedWithItsSection()
+    {
+        // Real case (shape only): a list of enemy types ran over two pages. The first page was hits 1 and 2, the
+        // second page hit 3. Only the two best hits were joined, so the second page came as one chunk and the last
+        // entries of the list, in its next chunks, were missing from the answer.
+        var doc = Guid.NewGuid();
+        ChunkPayload Chunk(int page, int index, string body) => new(doc, "regel.pdf", page, index, "Regelheft › GEGNER\n" + body, false);
+        _vectors.Hits =
+        [
+            new SearchHit(Chunk(30, 1, "Trolle: zäh."), 0.9f), new SearchHit(Chunk(29, 0, "Gegner allgemein."), 0.85f),
+            new SearchHit(Chunk(31, 7, "Wächter: Roboter."), 0.8f),
+        ];
+        _vectors.StoredChunks.AddRange([Chunk(31, 7, "Wächter: Roboter."), Chunk(31, 8, "Türme: unbeweglich."), Chunk(31, 9, "Bibliothekare: Bosse.")]);
+        var sessionId = await CreateSessionAsync();
+        var model = new FakeChatModel("ok");
+
+        await CollectAsync(CreateService(model).AskAsync(sessionId, "Welche Gegner gibt es?", CancellationToken.None));
+
+        var prompt = model.LastPrompt![0].Content;
+        Assert.Contains("Türme: unbeweglich.", prompt, StringComparison.Ordinal);
+        Assert.Contains("Bibliothekare: Bosse.", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task AskAsync_LoadingNeighboursFails_AnswersWithTheHitsAsFound()
     {
         _vectors.Hits = [Hit("Text", page: 1, score: 0.7f)];

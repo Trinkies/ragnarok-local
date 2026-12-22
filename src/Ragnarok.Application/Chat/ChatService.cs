@@ -169,7 +169,8 @@ public sealed class ChatService(
         (first.Reranked, second.Reranked) switch
         {
             // Reranker scores mean the same for every wording, so the better one decides; search scores do not.
-            (Rerank.Done, Rerank.Done) => (Reranking.MergeByScore(first.Hits, second.Hits), Rerank.Done),
+            // A wording that is clearly worse adds only weak hits and is dropped.
+            (Rerank.Done, Rerank.Done) => (Reranking.MergeOrKeepTheClearlyBetter(first.Hits, second.Hits), Rerank.Done),
 
             // The reranker found nothing related to one wording ("Ich dachte, es sind 10"): its search order
             // would only add unrelated chunks with scores of another scale.

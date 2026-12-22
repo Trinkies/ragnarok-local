@@ -186,6 +186,59 @@ public sealed class RerankingTests : IDisposable
     }
 
     [Fact]
+    public void MergeOrKeepTheClearlyBetter_DropsTheWordingWhoseBestHitIsFarWorse()
+    {
+        var list = Hit("Erweiterungen", 0.14f);
+        IReadOnlyList<SearchHit> asked = [Hit("Grundspiel", 0.70f), Hit("Aufbau", 0.27f), list];
+        IReadOnlyList<SearchHit> rewritten = [Hit("Allianz", 0.17f), Hit("Szenario", 0.16f), Hit("Runde", 0.15f)];
+
+        Assert.Same(asked, Reranking.MergeOrKeepTheClearlyBetter(rewritten, asked));
+        Assert.Same(asked, Reranking.MergeOrKeepTheClearlyBetter(asked, rewritten));
+        Assert.Equal(4, Reranking.MergeOrKeepTheClearlyBetter(asked, [Hit("Allianz", 0.30f)]).Count); // not 3 times better: merged
+    }
+
+    [Fact]
+    public async Task AskAsync_NewTopicRewrittenWithTheOldOne_KeepsTheHitsOfTheQuestionAsked()
+    {
+        // Real case: after a question about turns, "Welche Fraktionen gibt es und wie heißen sie?" was rewritten into
+        // "… gibt es in einem Zug …". Its weak hits (0,17–0,14) were merged by score and pushed the list page,
+        // ranked 0,14 for the question as asked, out of the sources.
+        const string rewritten = "Welche Fraktionen gibt es in einem Zug?";
+        const string asked = "Welche Fraktionen gibt es?";
+        string[] weak = ["Allianz A", "Allianz B", "Runde", "Szenario", "Aufbau", "Karte", "Ziel", "Bonus"];
+        _vectors.Hits = [Hit("Grundspiel", 0.6f), .. weak.Select(w => Hit(w, 0.5f)), Hit("Erweiterungen", 0.4f)];
+        var reranker = new FakeReranker(new Dictionary<string, float>())
+        {
+            ByQuery = (query, passage) => (query, passage) switch
+            {
+                (asked, "Grundspiel") => 0.70f,
+                (asked, "Erweiterungen") => 0.14f,
+                (rewritten, _) when weak.Contains(passage) => 0.17f,
+                _ => 0.01f,
+            },
+        };
+        var model = new FakeChatModel("ok");
+        var service = new ChatService(
+            _db, _embeddings, _vectors, model,
+            Microsoft.Extensions.Options.Options.Create(new RagOptions { ExpandSections = 0 }),
+            TimeProvider.System, NullLogger<ChatService>.Instance, reranker);
+        var sessionId = await new ChatSessionService(_db, TimeProvider.System).CreateAsync(CancellationToken.None);
+        await foreach (var _ in service.AskAsync(sessionId, "Wie läuft ein Zug ab?", CancellationToken.None))
+        {
+        }
+
+        model.RewriteReply = rewritten;
+        var events = new List<ChatEvent>();
+        await foreach (var e in service.AskAsync(sessionId, asked, CancellationToken.None))
+        {
+            events.Add(e);
+        }
+
+        var sources = Assert.IsType<SourcesFound>(events[0]).Sources;
+        Assert.Equal(["Grundspiel", "Erweiterungen"], sources.Select(s => s.Excerpt));
+    }
+
+    [Fact]
     public void MergeByScore_KeepsEachChunkOnceWithItsBetterScore()
     {
         var a = Hit("A", 0.2f);

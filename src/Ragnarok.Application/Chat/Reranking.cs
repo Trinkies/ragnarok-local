@@ -58,6 +58,27 @@ public static class Reranking
     /// Merges the re-ranked hits of two queries for one question (the rewritten follow-up and the question as asked):
     /// each chunk once with its better score, best first; ties go to <paramref name="first"/>.
     /// </summary>
+    /// <summary>
+    /// Like <see cref="MergeByScore"/>, but when the best hit of one wording scores at least
+    /// <see cref="DominanceFactor"/> times the best hit of the other, only the clearly better wording counts. Its weak
+    /// hits otherwise filled the places: a new question after a question about turns was rewritten into "factions in
+    /// a turn" (best score 0,17 against 0,70), and its hits pushed the list of expansions out of the sources.
+    /// </summary>
+    public static IReadOnlyList<SearchHit> MergeOrKeepTheClearlyBetter(IReadOnlyList<SearchHit> first, IReadOnlyList<SearchHit> second)
+    {
+        var top1 = first.Count == 0 ? 0 : first.Max(h => h.Score);
+        var top2 = second.Count == 0 ? 0 : second.Max(h => h.Score);
+        if (top1 > 0 && top2 >= top1 * DominanceFactor)
+        {
+            return second;
+        }
+
+        return top2 > 0 && top1 >= top2 * DominanceFactor ? first : MergeByScore(first, second);
+    }
+
+    /// <summary>How many times better the best hit of one wording must be to drop the other wording.</summary>
+    public const float DominanceFactor = 3f;
+
     public static IReadOnlyList<SearchHit> MergeByScore(IReadOnlyList<SearchHit> first, IReadOnlyList<SearchHit> second) =>
         first.Concat(second)
             .GroupBy(h => (h.Payload.DocumentId, h.Payload.ChunkIndex))

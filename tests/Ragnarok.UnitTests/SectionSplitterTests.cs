@@ -170,4 +170,32 @@ public sealed class SectionSplitterTests
         Assert.Contains($"keywords-v{KeywordEncoder.Version}", baseline, StringComparison.Ordinal);
         Assert.Contains($"v{SectionSplitter.Version}", baseline, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Split_ShortTitleAtTheTopOfAPage_ReplacesTheCarriedHeading()
+    {
+        // Real case (shape only, text made up): the previous page ended with a box label from its right column. The
+        // next page starts with its own title in normal case, which was no heading, so the whole page ran under the
+        // box label and a question about turns was answered from an example of a round.
+        const string page = """
+            Zugfolge
+
+            Nach dem Rundenbeginn zieht jede Person reihum.
+            Danach beginnt die nächste Runde.
+            """;
+
+        var sections = SectionSplitter.Split(page, carriedHeading: "KÜSTEN-ERWEITERUNG");
+
+        Assert.Equal("Zugfolge", Assert.Single(sections).Heading);
+        Assert.Equal("Zugfolge", SectionSplitter.LastHeading(page, "KÜSTEN-ERWEITERUNG"));
+    }
+
+    [Theory]
+    [InlineData("Zugfolge\nNach dem Rundenbeginn zieht jede Person reihum.")] // no blank line after it
+    [InlineData("Weiter geht es wie folgt.\n\nNach dem Rundenbeginn zieht jede Person reihum.")] // a sentence
+    [InlineData("Text davor\nZugfolge\n\nNach dem Rundenbeginn zieht jede Person reihum.")] // not the first line
+    public void Split_OtherLinesInNormalCase_KeepTheCarriedHeading(string page)
+    {
+        Assert.All(SectionSplitter.Split(page, "SPIELABLAUF"), s => Assert.Equal("SPIELABLAUF", s.Heading));
+    }
 }
